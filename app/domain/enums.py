@@ -1,4 +1,4 @@
-"""Domain enums: ORderState and OrderEvent.
+"""Domain enums: OrderState and OrderEvent.
 All event types that the system handles must be defined here.
 StrEnum is used so that members serialize transparently to/from JSON.
 """
@@ -23,7 +23,7 @@ class OrderState(StrEnum):
 
 
 class OrderEvent(StrEnum):
-    """The 15 event triggers that drive transtions in the state machine."""
+    """The 15 event triggers that drive transitions in the state machine."""
 
     # from pending
     PENDING_BIOMETRICAL_VERIFICATION = "pendingBiometricalVerification"
@@ -36,16 +36,16 @@ class OrderEvent(StrEnum):
     VERIFICATION_FAILED = "verificationFailed"
 
     # universal cancel (applies to any non-terminal state)
-    ORDER_CANCELLED_BY_CUSTOMER = "orderCancelledByCustomer"
+    ORDER_CANCELLED_BY_USER = "orderCancelledByUser"
 
     # forward path
     PAYMENT_SUCCESSFUL = "paymentSuccessful"
     PREPARING_SHIPMENT = "preparingShipment"
     ITEM_DISPATCHED = "itemDispatched"
-    ITEM_RECIEVED_BY_CUSTOMER = "itemRecievedByCustomer"
+    ITEM_RECEIVED_BY_CUSTOMER = "itemReceivedByCustomer"
     DELIVERY_ISSUE = "deliveryIssue"
 
     # returns and refunds
     RETURN_INITIATED_BY_CUSTOMER = "returnInitiatedByCustomer"
-    ITEM_RECEIBVED_BACK = "itemReceivedBack"
+    ITEM_RECEIVED_BACK = "itemReceivedBack"
     REFUND_PROCESSED = "refundProcessed"
