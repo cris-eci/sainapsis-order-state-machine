@@ -220,3 +220,6 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 >>>>>>> 5bdd015e881e94f481adf9dbd0a4f6603ce4c14a
+
+# mine
+scripts/
