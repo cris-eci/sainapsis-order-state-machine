@@ -21,7 +21,7 @@ class OrderEventLog:
     from_state: OrderState
     to_state: OrderState
     occurred_at: datetime
-    metadata: dict[str, Any] = field(default_factory=dict)  
+    metadata: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -40,7 +40,7 @@ class Order:
     created_at: datetime
     updated_at: datetime
     version: int = 0
-    events: list[OrderEventLog] = field(default_factory=list)  
+    events: list[OrderEventLog] = field(default_factory=list)
 
     @classmethod
     def create(cls, product_ids: list[str], amount: float) -> "Order":

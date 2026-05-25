@@ -15,7 +15,9 @@ from uuid import UUID
 from app.domain.entities import Order, OrderEventLog
 from app.domain.enums import OrderEvent
 from app.domain.state_machine import transition
+from app.handlers.registry import HandlerContext, dispatch
 from app.repositories.base import OrderRepository
+from app.repositories.support_ticket_repository import SupportTicketRepository
 
 
 class OrderService:
@@ -25,8 +27,13 @@ class OrderService:
     different orders run concurrently.
     """
 
-    def __init__(self, order_repository: OrderRepository) -> None:
+    def __init__(
+        self,
+        order_repository: OrderRepository,
+        support_ticket_repository: SupportTicketRepository,
+    ) -> None:
         self._orders = order_repository
+        self._handler_context = HandlerContext(support_tickets=support_ticket_repository)
         self._locks: dict[UUID, asyncio.Lock] = {}
         self._locks_guard = asyncio.Lock()
 
@@ -59,6 +66,7 @@ class OrderService:
             order = await self._orders.get(order_id)
             previous_state = order.state
             next_state = transition(previous_state, event)
+
             now = datetime.now(UTC)
             order.state = next_state
             order.updated_at = now
@@ -73,6 +81,7 @@ class OrderService:
                 )
             )
             await self._orders.save(order)
+            await dispatch(event, order, metadata or {}, self._handler_context)
             return order
 
     async def _lock_for(self, order_id: UUID) -> asyncio.Lock:

@@ -12,14 +12,19 @@ import pytest
 
 from app.domain.enums import OrderEvent, OrderState
 from app.domain.exceptions import InvalidTransitionError, OrderNotFoundError
+from app.handlers import payment_failed_handler  # noqa: F401  -- auto-register
 from app.repositories.in_memory import InMemoryOrderRepository
+from app.repositories.support_ticket_repository import InMemorySupportTicketRepository
 from app.services.order_service import OrderService
 
 
 @pytest.fixture
 def service() -> OrderService:
     """A fresh service backed by a fresh in-memory repository."""
-    return OrderService(order_repository=InMemoryOrderRepository())
+    return OrderService(
+        order_repository=InMemoryOrderRepository(),
+        support_ticket_repository=InMemorySupportTicketRepository(),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -164,3 +169,16 @@ async def test_concurrent_events_on_different_orders_run(service: OrderService) 
 
     assert final_a.state == OrderState.PENDING_PAYMENT
     assert final_b.state == OrderState.ON_HOLD
+
+
+async def test_service_dispatches_handler_after_save() -> None:
+    orders = InMemoryOrderRepository()
+    tickets = InMemorySupportTicketRepository()
+    service = OrderService(order_repository=orders, support_ticket_repository=tickets)
+
+    order = await service.create_order(product_ids=["sku-1"], amount=2500.0)
+    await service.process_event(order.id, OrderEvent.PAYMENT_FAILED)
+
+    saved = await tickets.list_for_order(order.id)
+    assert len(saved) == 1
+    assert saved[0].metadata == {"amount": 2500.0}
