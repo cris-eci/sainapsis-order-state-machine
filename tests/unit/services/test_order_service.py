@@ -1,0 +1,184 @@
+"""Tests for the OrderService orchestration layer.
+
+Covers happy paths, error propagation, audit logging, and the per-order
+concurrency contract.
+"""
+
+from __future__ import annotations
+
+import asyncio
+
+import pytest
+
+from app.domain.enums import OrderEvent, OrderState
+from app.domain.exceptions import InvalidTransitionError, OrderNotFoundError
+from app.handlers import payment_failed_handler  # noqa: F401  -- auto-register
+from app.repositories.in_memory import InMemoryOrderRepository
+from app.repositories.support_ticket_repository import InMemorySupportTicketRepository
+from app.services.order_service import OrderService
+
+
+@pytest.fixture
+def service() -> OrderService:
+    """A fresh service backed by a fresh in-memory repository."""
+    return OrderService(
+        order_repository=InMemoryOrderRepository(),
+        support_ticket_repository=InMemorySupportTicketRepository(),
+    )
+
+
+# ---------------------------------------------------------------------------
+# create_order
+# ---------------------------------------------------------------------------
+
+
+async def test_create_order_returns_pending(service: OrderService) -> None:
+    order = await service.create_order(product_ids=["sku-1"], amount=42.0)
+    assert order.state == OrderState.PENDING
+    assert order.product_ids == ["sku-1"]
+    assert order.amount == 42.0
+    assert order.version == 0
+    assert order.events == []
+
+
+async def test_create_order_persists(service: OrderService) -> None:
+    order = await service.create_order(product_ids=["sku-1"], amount=42.0)
+    fetched = await service._orders.get(order.id)
+    assert fetched.id == order.id
+    assert fetched.state == OrderState.PENDING
+
+
+# ---------------------------------------------------------------------------
+# process_event happy paths
+# ---------------------------------------------------------------------------
+
+
+async def test_process_event_applies_transition(service: OrderService) -> None:
+    order = await service.create_order(product_ids=["sku-1"], amount=10.0)
+    updated = await service.process_event(order.id, OrderEvent.NO_VERIFICATION_NEEDED)
+    assert updated.state == OrderState.PENDING_PAYMENT
+    assert updated.version == 1
+
+
+async def test_process_event_appends_to_event_log(service: OrderService) -> None:
+    order = await service.create_order(product_ids=["sku-1"], amount=10.0)
+    updated = await service.process_event(
+        order.id,
+        OrderEvent.NO_VERIFICATION_NEEDED,
+        metadata={"reason": "trusted-customer"},
+    )
+
+    assert len(updated.events) == 1
+    log_entry = updated.events[0]
+    assert log_entry.event == OrderEvent.NO_VERIFICATION_NEEDED
+    assert log_entry.from_state == OrderState.PENDING
+    assert log_entry.to_state == OrderState.PENDING_PAYMENT
+    assert log_entry.metadata == {"reason": "trusted-customer"}
+
+
+async def test_process_event_defaults_metadata_to_empty_dict(service: OrderService) -> None:
+    order = await service.create_order(product_ids=["sku-1"], amount=10.0)
+    updated = await service.process_event(order.id, OrderEvent.NO_VERIFICATION_NEEDED)
+    assert updated.events[0].metadata == {}
+
+
+async def test_process_event_full_lifecycle(service: OrderService) -> None:
+    order = await service.create_order(product_ids=["sku-1"], amount=10.0)
+    await service.process_event(order.id, OrderEvent.NO_VERIFICATION_NEEDED)
+    await service.process_event(order.id, OrderEvent.PAYMENT_SUCCESSFUL)
+    await service.process_event(order.id, OrderEvent.PREPARING_SHIPMENT)
+    await service.process_event(order.id, OrderEvent.ITEM_DISPATCHED)
+    final = await service.process_event(order.id, OrderEvent.ITEM_RECEIVED_BY_CUSTOMER)
+    assert final.state == OrderState.DELIVERED
+
+    assert final.version == 5
+    assert len(final.events) == 5
+
+
+# ---------------------------------------------------------------------------
+# process_event error propagation
+# ---------------------------------------------------------------------------
+
+
+async def test_process_event_unknown_order_raises(service: OrderService) -> None:
+    from uuid import uuid4
+
+    unknown_id = uuid4()
+    with pytest.raises(OrderNotFoundError) as exc_info:
+        await service.process_event(unknown_id, OrderEvent.NO_VERIFICATION_NEEDED)
+    assert exc_info.value.order_id == unknown_id
+
+
+async def test_process_event_invalid_transition_raises(service: OrderService) -> None:
+    order = await service.create_order(product_ids=["sku-1"], amount=10.0)
+    with pytest.raises(InvalidTransitionError) as exc_info:
+        await service.process_event(order.id, OrderEvent.ITEM_DISPATCHED)
+
+    assert exc_info.value.state == OrderState.PENDING
+    assert exc_info.value.event == OrderEvent.ITEM_DISPATCHED
+
+
+async def test_failed_transition_does_not_persist_changes(service: OrderService) -> None:
+    order = await service.create_order(product_ids=["sku-1"], amount=10.0)
+    with pytest.raises(InvalidTransitionError):
+        await service.process_event(order.id, OrderEvent.ITEM_DISPATCHED)
+
+    fetched = await service._orders.get(order.id)
+    assert fetched.state == OrderState.PENDING
+    assert fetched.version == 0
+    assert fetched.events == []
+
+
+# ---------------------------------------------------------------------------
+# Concurrency contract
+# ---------------------------------------------------------------------------
+
+
+async def test_concurrent_events_on_same_order_serialize(service: OrderService) -> None:
+    """Two events on the same order must apply sequentially, not overwrite.
+
+    Without per-order locking, both coroutines would read the same initial
+    state, compute the same next state, and one would clobber the other —
+    only one event would appear in the log.
+    """
+    order = await service.create_order(product_ids=["sku-1"], amount=10.0)
+
+    # PENDING -> PENDING_PAYMENT then PENDING_PAYMENT -> CONFIRMED in parallel.
+    await asyncio.gather(
+        service.process_event(order.id, OrderEvent.NO_VERIFICATION_NEEDED),
+        service.process_event(order.id, OrderEvent.PAYMENT_SUCCESSFUL),
+    )
+
+    final = await service._orders.get(order.id)
+    assert final.state == OrderState.CONFIRMED
+    assert final.version == 2
+    assert len(final.events) == 2
+
+
+async def test_concurrent_events_on_different_orders_run(service: OrderService) -> None:
+    order_a = await service.create_order(product_ids=["sku-a"], amount=1.0)
+    order_b = await service.create_order(product_ids=["sku-b"], amount=2.0)
+
+    await asyncio.gather(
+        service.process_event(order_a.id, OrderEvent.NO_VERIFICATION_NEEDED),
+        service.process_event(order_b.id, OrderEvent.PENDING_BIOMETRICAL_VERIFICATION),
+    )
+
+    final_a = await service._orders.get(order_a.id)
+    final_b = await service._orders.get(order_b.id)
+
+    assert final_a.state == OrderState.PENDING_PAYMENT
+    assert final_b.state == OrderState.ON_HOLD
+
+
+async def test_service_dispatches_handler_after_save() -> None:
+    orders = InMemoryOrderRepository()
+    tickets = InMemorySupportTicketRepository()
+    service = OrderService(order_repository=orders, support_ticket_repository=tickets)
+
+    order = await service.create_order(product_ids=["sku-1"], amount=2500.0)
+    await service.process_event(order.id, OrderEvent.PAYMENT_FAILED)
+
+    saved = await tickets.list_for_order(order.id)
+    assert len(saved) == 1
+    assert saved[0].metadata == {"amount": 2500.0}
