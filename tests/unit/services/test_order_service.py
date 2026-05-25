@@ -13,6 +13,7 @@ import pytest
 from app.domain.enums import OrderEvent, OrderState
 from app.domain.exceptions import InvalidTransitionError, OrderNotFoundError
 from app.handlers import payment_failed_handler  # noqa: F401  -- auto-register
+from app.repositories.idempotency_store import InMemoryIdempotencyStore
 from app.repositories.in_memory import InMemoryOrderRepository
 from app.repositories.support_ticket_repository import InMemorySupportTicketRepository
 from app.services.order_service import OrderService
@@ -24,6 +25,7 @@ def service() -> OrderService:
     return OrderService(
         order_repository=InMemoryOrderRepository(),
         support_ticket_repository=InMemorySupportTicketRepository(),
+        idempotency_store=InMemoryIdempotencyStore(),
     )
 
 
@@ -174,7 +176,11 @@ async def test_concurrent_events_on_different_orders_run(service: OrderService) 
 async def test_service_dispatches_handler_after_save() -> None:
     orders = InMemoryOrderRepository()
     tickets = InMemorySupportTicketRepository()
-    service = OrderService(order_repository=orders, support_ticket_repository=tickets)
+    service = OrderService(
+        order_repository=orders,
+        support_ticket_repository=tickets,
+        idempotency_store=InMemoryIdempotencyStore(),
+    )
 
     order = await service.create_order(product_ids=["sku-1"], amount=2500.0)
     await service.process_event(order.id, OrderEvent.PAYMENT_FAILED)
@@ -182,3 +188,95 @@ async def test_service_dispatches_handler_after_save() -> None:
     saved = await tickets.list_for_order(order.id)
     assert len(saved) == 1
     assert saved[0].metadata == {"amount": 2500.0}
+
+
+# ---------------------------------------------------------------------------
+# Idempotency
+# ---------------------------------------------------------------------------
+
+
+async def test_same_idempotency_key_returns_cached_result(
+    service: OrderService,
+) -> None:
+    order = await service.create_order(product_ids=["sku-1"], amount=10.0)
+
+    first = await service.process_event(
+        order.id, OrderEvent.NO_VERIFICATION_NEEDED, idempotency_key="k1"
+    )
+    second = await service.process_event(
+        order.id, OrderEvent.NO_VERIFICATION_NEEDED, idempotency_key="k1"
+    )
+
+    assert first.id == second.id
+    assert second.state == OrderState.PENDING_PAYMENT
+
+
+async def test_idempotency_does_not_reapply_transition(
+    service: OrderService,
+) -> None:
+    order = await service.create_order(product_ids=["sku-1"], amount=10.0)
+
+    await service.process_event(order.id, OrderEvent.NO_VERIFICATION_NEEDED, idempotency_key="k1")
+    await service.process_event(order.id, OrderEvent.NO_VERIFICATION_NEEDED, idempotency_key="k1")
+
+    persisted = await service._orders.get(order.id)
+    assert persisted.version == 1
+    assert len(persisted.events) == 1
+
+
+async def test_different_idempotency_keys_both_apply(
+    service: OrderService,
+) -> None:
+    order = await service.create_order(product_ids=["sku-1"], amount=10.0)
+
+    await service.process_event(order.id, OrderEvent.NO_VERIFICATION_NEEDED, idempotency_key="k1")
+    final = await service.process_event(
+        order.id, OrderEvent.PAYMENT_SUCCESSFUL, idempotency_key="k2"
+    )
+
+    assert final.state == OrderState.CONFIRMED
+    assert final.version == 2
+
+
+async def test_no_idempotency_key_means_always_process(
+    service: OrderService,
+) -> None:
+    """Without a key, repeated calls fall through to the state machine,
+    which rejects the second one because the state has already moved on."""
+    order = await service.create_order(product_ids=["sku-1"], amount=10.0)
+
+    await service.process_event(order.id, OrderEvent.NO_VERIFICATION_NEEDED)
+
+    with pytest.raises(InvalidTransitionError):
+        await service.process_event(order.id, OrderEvent.NO_VERIFICATION_NEEDED)
+
+
+async def test_idempotency_does_not_re_dispatch_handlers() -> None:
+    """The handler must fire exactly once even when the second call hits the cache."""
+    orders = InMemoryOrderRepository()
+    tickets = InMemorySupportTicketRepository()
+    service = OrderService(
+        order_repository=orders,
+        support_ticket_repository=tickets,
+        idempotency_store=InMemoryIdempotencyStore(),
+    )
+
+    order = await service.create_order(product_ids=["sku-1"], amount=2500.0)
+    await service.process_event(order.id, OrderEvent.PAYMENT_FAILED, idempotency_key="k1")
+    await service.process_event(order.id, OrderEvent.PAYMENT_FAILED, idempotency_key="k1")
+
+    saved_tickets = await tickets.list_for_order(order.id)
+    assert len(saved_tickets) == 1
+
+
+async def test_failed_transition_is_not_cached(service: OrderService) -> None:
+    """If the first call fails, the second call with the same key should retry."""
+    order = await service.create_order(product_ids=["sku-1"], amount=10.0)
+
+    with pytest.raises(InvalidTransitionError):
+        await service.process_event(order.id, OrderEvent.ITEM_DISPATCHED, idempotency_key="k1")
+
+    result = await service.process_event(
+        order.id, OrderEvent.NO_VERIFICATION_NEEDED, idempotency_key="k1"
+    )
+    assert result.state == OrderState.PENDING_PAYMENT
