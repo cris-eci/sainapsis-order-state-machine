@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 
-import pytest  
+import pytest
 
 from app.handlers.registry import _REGISTRY, _clear_registry_for_tests
 

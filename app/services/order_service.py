@@ -17,11 +17,13 @@ from app.domain.enums import OrderEvent
 from app.domain.state_machine import transition
 from app.handlers.registry import HandlerContext, dispatch
 from app.repositories.base import OrderRepository
+from app.repositories.idempotency_store import IdempotencyStore
 from app.repositories.support_ticket_repository import SupportTicketRepository
 
 
 class OrderService:
     """Stateless coordinator around an ``OrderRepository``.
+
     The service holds per-order ``asyncio.Lock`` instances so that two
     events targeting the same order are serialized, while events for
     different orders run concurrently.
@@ -31,8 +33,10 @@ class OrderService:
         self,
         order_repository: OrderRepository,
         support_ticket_repository: SupportTicketRepository,
+        idempotency_store: IdempotencyStore,
     ) -> None:
         self._orders = order_repository
+        self._idempotency = idempotency_store
         self._handler_context = HandlerContext(support_tickets=support_ticket_repository)
         self._locks: dict[UUID, asyncio.Lock] = {}
         self._locks_guard = asyncio.Lock()
@@ -48,12 +52,20 @@ class OrderService:
         order_id: UUID,
         event: OrderEvent,
         metadata: dict[str, Any] | None = None,
+        idempotency_key: str | None = None,
     ) -> Order:
         """Apply ``event`` to the order with ``order_id``.
+
         Loads the order, computes the next state via the domain state
         machine, appends an audit-log entry, bumps the optimistic-lock
         version, and persists. The whole sequence runs under a per-order
         lock so concurrent events on the same order are serialized.
+
+        When ``idempotency_key`` is provided, the result of the first
+        successful call is cached under the key; subsequent calls with
+        the same key return the cached order without re-applying the
+        transition or re-dispatching handlers. Errors are NOT cached.
+
         Raises:
             OrderNotFoundError: if the id does not exist.
             InvalidTransitionError: if the (state, event) pair has no
@@ -63,6 +75,11 @@ class OrderService:
         """
         lock = await self._lock_for(order_id)
         async with lock:
+            if idempotency_key is not None:
+                cached = await self._idempotency.get(idempotency_key)
+                if cached is not None:
+                    return cached
+
             order = await self._orders.get(order_id)
             previous_state = order.state
             next_state = transition(previous_state, event)
@@ -82,10 +99,15 @@ class OrderService:
             )
             await self._orders.save(order)
             await dispatch(event, order, metadata or {}, self._handler_context)
+
+            if idempotency_key is not None:
+                await self._idempotency.put(idempotency_key, order)
+
             return order
 
     async def _lock_for(self, order_id: UUID) -> asyncio.Lock:
         """Return the lock for ``order_id``, creating it on first use.
+
         Access to ``self._locks`` itself is guarded by ``_locks_guard``
         to make the lazy-init safe under concurrency.
         """
