@@ -11,7 +11,7 @@ import asyncio
 import pytest
 
 from app.domain.enums import OrderEvent, OrderState
-from app.domain.exceptions import InvalidTransitionError, OrderNotFoundError
+from app.domain.exceptions import ConcurrencyError, InvalidTransitionError, OrderNotFoundError
 from app.handlers import payment_failed_handler  # noqa: F401  -- auto-register
 from app.repositories.idempotency_store import InMemoryIdempotencyStore
 from app.repositories.in_memory import InMemoryOrderRepository
@@ -314,3 +314,65 @@ async def test_list_orders_returns_all(service: OrderService) -> None:
 
 async def test_list_orders_empty(service: OrderService) -> None:
     assert await service.list_orders() == []
+
+
+# ---------------------------------------------------------------------------
+# Concurrency retry
+# ---------------------------------------------------------------------------
+
+
+class _FlakyOrderRepo(InMemoryOrderRepository):
+    """Wraps the in-memory repo to raise ConcurrencyError on the first N saves."""
+
+    def __init__(self, fail_first_n: int = 0) -> None:
+        super().__init__()
+        self.fail_first_n = fail_first_n
+
+    async def save(self, order):  # type: ignore[no-untyped-def]
+        if self.fail_first_n > 0:
+            self.fail_first_n -= 1
+            raise ConcurrencyError(
+                order_id=order.id,
+                expected_version=order.version - 1,
+                actual_version=order.version,
+            )
+        await super().save(order)
+
+
+async def test_process_event_retries_on_concurrency_error() -> None:
+    """If the repo raises ConcurrencyError twice, the third attempt should succeed."""
+    repo = _FlakyOrderRepo(fail_first_n=0)  # start non-flaky for create_order
+    service = OrderService(
+        order_repository=repo,
+        support_ticket_repository=InMemorySupportTicketRepository(),
+        idempotency_store=InMemoryIdempotencyStore(),
+        retry_base_delay_seconds=0.0,  # no backoff in tests
+    )
+
+    order = await service.create_order(product_ids=["sku-1"], amount=10.0)
+    repo.fail_first_n = 2  # next two saves will fail
+
+    updated = await service.process_event(order.id, OrderEvent.NO_VERIFICATION_NEEDED)
+
+    assert updated.state == OrderState.PENDING_PAYMENT
+    assert repo.fail_first_n == 0  # both failures consumed
+
+
+async def test_process_event_raises_after_max_retries() -> None:
+    """If the repo keeps failing, process_event eventually gives up."""
+    repo = _FlakyOrderRepo(fail_first_n=0)
+    service = OrderService(
+        order_repository=repo,
+        support_ticket_repository=InMemorySupportTicketRepository(),
+        idempotency_store=InMemoryIdempotencyStore(),
+        max_concurrency_retries=3,
+        retry_base_delay_seconds=0.0,
+    )
+
+    order = await service.create_order(product_ids=["sku-1"], amount=10.0)
+    repo.fail_first_n = 99  # always fail
+
+    with pytest.raises(ConcurrencyError):
+        await service.process_event(order.id, OrderEvent.NO_VERIFICATION_NEEDED)
+
+    assert repo.fail_first_n == 96  # 3 attempts consumed
