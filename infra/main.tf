@@ -76,59 +76,74 @@ resource "aws_dynamodb_table" "idempotency" {
 }
 
 # ---------------------------------------------------------------------------
-# IAM — Lambda execution role with DynamoDB + logs + X-Ray
+# IAM — execution role for the Lambda function.
+#
+# DEPLOYMENT NOTE — AWS Academy constraint:
+#
+# AWS Academy's "voclabs" assumed-role does NOT have `iam:CreateRole`
+# permission, so we cannot create a custom least-privilege role for the
+# Lambda. Instead we use the pre-existing `LabRole` (passed via
+# var.lambda_role_arn) which Academy provides with broad permissions
+# covering Lambda execution, DynamoDB, CloudWatch Logs, and X-Ray.
+#
+# The block below is what the production-grade configuration would look
+# like: a dedicated role with three policies attached (basic Lambda
+# execution, X-Ray write, and an inline DynamoDB policy scoped to only
+# this app's tables and the order_id GSI). Outside of Academy this
+# would be uncommented and `aws_lambda_function.api.role` would point
+# to `aws_iam_role.lambda.arn` instead of `var.lambda_role_arn`.
 # ---------------------------------------------------------------------------
 
-resource "aws_iam_role" "lambda" {
-  name = "${var.project}-lambda-role"
-
-  assume_role_policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [{
-      Effect = "Allow"
-      Principal = {
-        Service = "lambda.amazonaws.com"
-      }
-      Action = "sts:AssumeRole"
-    }]
-  })
-}
-
-resource "aws_iam_role_policy_attachment" "lambda_basic" {
-  role       = aws_iam_role.lambda.name
-  policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
-}
-
-resource "aws_iam_role_policy_attachment" "lambda_xray" {
-  role       = aws_iam_role.lambda.name
-  policy_arn = "arn:aws:iam::aws:policy/AWSXRayDaemonWriteAccess"
-}
-
-resource "aws_iam_role_policy" "lambda_dynamodb" {
-  name = "${var.project}-lambda-dynamodb"
-  role = aws_iam_role.lambda.id
-
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [{
-      Effect = "Allow"
-      Action = [
-        "dynamodb:GetItem",
-        "dynamodb:PutItem",
-        "dynamodb:Query",
-        "dynamodb:Scan",
-        "dynamodb:DeleteItem",
-        "dynamodb:UpdateItem",
-      ]
-      Resource = [
-        aws_dynamodb_table.orders.arn,
-        aws_dynamodb_table.tickets.arn,
-        "${aws_dynamodb_table.tickets.arn}/index/*",
-        aws_dynamodb_table.idempotency.arn,
-      ]
-    }]
-  })
-}
+# resource "aws_iam_role" "lambda" {
+#   name = "${var.project}-lambda-role"
+#
+#   assume_role_policy = jsonencode({
+#     Version = "2012-10-17"
+#     Statement = [{
+#       Effect = "Allow"
+#       Principal = {
+#         Service = "lambda.amazonaws.com"
+#       }
+#       Action = "sts:AssumeRole"
+#     }]
+#   })
+# }
+#
+# resource "aws_iam_role_policy_attachment" "lambda_basic" {
+#   role       = aws_iam_role.lambda.name
+#   policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+# }
+#
+# resource "aws_iam_role_policy_attachment" "lambda_xray" {
+#   role       = aws_iam_role.lambda.name
+#   policy_arn = "arn:aws:iam::aws:policy/AWSXRayDaemonWriteAccess"
+# }
+#
+# resource "aws_iam_role_policy" "lambda_dynamodb" {
+#   name = "${var.project}-lambda-dynamodb"
+#   role = aws_iam_role.lambda.id
+#
+#   policy = jsonencode({
+#     Version = "2012-10-17"
+#     Statement = [{
+#       Effect = "Allow"
+#       Action = [
+#         "dynamodb:GetItem",
+#         "dynamodb:PutItem",
+#         "dynamodb:Query",
+#         "dynamodb:Scan",
+#         "dynamodb:DeleteItem",
+#         "dynamodb:UpdateItem",
+#       ]
+#       Resource = [
+#         aws_dynamodb_table.orders.arn,
+#         aws_dynamodb_table.tickets.arn,
+#         "${aws_dynamodb_table.tickets.arn}/index/*",
+#         aws_dynamodb_table.idempotency.arn,
+#       ]
+#     }]
+#   })
+# }
 
 # ---------------------------------------------------------------------------
 # CloudWatch — log group with retention
@@ -145,7 +160,7 @@ resource "aws_cloudwatch_log_group" "lambda" {
 
 resource "aws_lambda_function" "api" {
   function_name = var.project
-  role          = aws_iam_role.lambda.arn
+  role          = var.lambda_role_arn
   package_type  = "Image"
   image_uri     = local.image_uri
 
@@ -170,9 +185,6 @@ resource "aws_lambda_function" "api" {
 
   depends_on = [
     aws_cloudwatch_log_group.lambda,
-    aws_iam_role_policy_attachment.lambda_basic,
-    aws_iam_role_policy_attachment.lambda_xray,
-    aws_iam_role_policy.lambda_dynamodb,
   ]
 }
 

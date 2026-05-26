@@ -33,3 +33,9 @@ variable "log_retention_days" {
   type        = number
   default     = 7
 }
+
+variable "lambda_role_arn" {
+  description = "ARN of the IAM role for the Lambda function. On AWS Academy this is the pre-created LabRole."
+  type        = string
+  default     = "arn:aws:iam::106401275988:role/LabRole"
+}

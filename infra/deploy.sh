@@ -23,20 +23,32 @@ terraform init -upgrade
 echo "==> Step 2/4: create ECR repository"
 terraform apply -auto-approve -target=aws_ecr_repository.lambda -var="image_tag=${TAG}"
 
-ACCOUNT_ID=$(terraform output -raw aws_account_id)
-REGION=$(terraform output -raw -no-color api_url 2>/dev/null | sed -E 's|.*\.([a-z0-9-]+)\.amazonaws\.com.*|\1|' || echo "us-east-1")
+# Get account ID and region from AWS CLI (Terraform outputs aren't all set after a targeted apply)
+ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+REGION=$(aws configure get region || echo "us-east-1")
 ECR_URL=$(terraform output -raw ecr_repository_url)
 IMAGE_URI="${ECR_URL}:${TAG}"
+ECR_REGISTRY="${ACCOUNT_ID}.dkr.ecr.${REGION}.amazonaws.com"
 
 echo "==> Step 3/4: build and push image"
 echo "    Image: ${IMAGE_URI}"
 
-cd ..  # back to project root for docker build
+cd ..  # project root for docker build
 aws ecr get-login-password --region "${REGION}" \
-  | docker login --username AWS --password-stdin "${ECR_URL%/*}"
+  | docker login --username AWS --password-stdin "${ECR_REGISTRY}"
 
-docker build -f Dockerfile.lambda --platform linux/amd64 -t "${IMAGE_URI}" .
-docker push "${IMAGE_URI}"
+# --provenance=false and --sbom=false disable BuildKit's attestation
+# manifests, which AWS Lambda's container runtime does not support and
+# would otherwise fail with "image manifest ... media type ... is not
+# supported". --push uploads to ECR in the same step.
+docker buildx build \
+  --platform linux/amd64 \
+  --provenance=false \
+  --sbom=false \
+  -f Dockerfile.lambda \
+  -t "${IMAGE_URI}" \
+  --push \
+  .
 
 echo "==> Step 4/4: full terraform apply"
 cd infra
