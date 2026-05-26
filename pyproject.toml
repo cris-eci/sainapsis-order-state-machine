@@ -63,3 +63,8 @@ asyncio_mode = "auto"
 testpaths = ["tests"]
 python_files = ["test_*.py"]
 addopts = "-ra --strict-markers"
+env = [
+    "POWERTOOLS_LOG_LEVEL=ERROR",
+    "POWERTOOLS_SERVICE_NAME=sainapsis-orders-test",
+    "POWERTOOLS_METRICS_NAMESPACE=SainapsisOrdersTest",
+]

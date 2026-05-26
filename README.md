@@ -129,11 +129,58 @@ mypy app/ tests/              # static types
   deployments should add an eviction policy (Stripe uses 24h) - see
   `app/repositories/idempotency_store.py`.
 
-## Limitations / next steps
+# Sainapsis Orders — AWS Infrastructure
 
-- Single-process only (in-memory storage). Production needs a real
-  database + a shared lock (Redis, Postgres advisory locks).
-- No TTL on idempotency cache (see above).
-- No authentication / authorization.
-- No structured logging or distributed tracing.
-- No metrics endpoint.
+Terraform configuration that provisions everything needed to run the
+order state machine API on AWS Lambda + API Gateway + DynamoDB.
+
+## What gets created
+
+| Resource | Purpose |
+|----------|---------|
+| ECR repository | Stores the Lambda container image |
+| Lambda function | The API compute, container-packaged |
+| API Gateway HTTP API | Public HTTPS endpoint |
+| 3× DynamoDB tables | Orders, support tickets, idempotency (with TTL) |
+| IAM role + policies | Lambda execution + DynamoDB access + X-Ray + logs |
+| CloudWatch log group | 7-day retention, structured JSON logs |
+
+Cost: under $0.10/month with light usage thanks to free tier and
+PAY_PER_REQUEST DynamoDB billing.
+
+## Prerequisites
+
+- Terraform ≥ 1.5
+- AWS CLI configured with credentials (see `aws configure`)
+- Docker running
+- For AWS Academy: refresh credentials before each session — they
+  expire after 4 hours
+
+## Deploy
+
+```bash
+./deploy.sh
+```
+
+The script does a two-stage apply because Lambda needs the image to
+exist in ECR before it can be created:
+
+1. `terraform apply -target=aws_ecr_repository.lambda` — create ECR
+2. Build + push the Docker image
+3. `terraform apply` — create everything else
+
+After it finishes:
+
+```bash
+curl $(terraform output -raw api_url)/health
+# {"status":"ok"}
+```
+
+Tear down:
+
+```bash
+terraform destroy -auto-approve
+```
+
+This is important on Academy because credits are limited. Estimated
+spend if you forget: ~$0.03/month from ECR storage.
