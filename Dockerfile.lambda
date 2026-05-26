@@ -1,0 +1,12 @@
+# AWS Lambda base image with Python 3.12 runtime.
+# Includes the Lambda Runtime Interface Emulator (RIE) for local testing.
+FROM public.ecr.aws/lambda/python:3.12
+
+# LAMBDA_TASK_ROOT is /var/task — the directory Lambda imports from.
+COPY requirements.txt ${LAMBDA_TASK_ROOT}/
+RUN pip install --no-cache-dir -r ${LAMBDA_TASK_ROOT}/requirements.txt
+
+COPY app/ ${LAMBDA_TASK_ROOT}/app/
+
+# CMD format: <module>.<handler>. Lambda will call lambda_handler.handler(event, context).
+CMD ["app.lambda_handler.handler"]
