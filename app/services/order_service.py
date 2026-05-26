@@ -7,10 +7,8 @@ storage level: the repository's optimistic-lock check (via the order's
 ``ConcurrencyError``; the service retries the operation a bounded
 number of times before propagating the error.
 
-This contract is the same for both the in-memory and DynamoDB backends.
-The previous in-process ``asyncio.Lock`` was removed because it would
-not protect across Lambda container boundaries — DynamoDB conditional
-writes are the source of truth for distributed serialization.
+Emits structured logs and CloudWatch metrics via Powertools — see
+``app.observability`` for the shared clients.
 """
 
 from __future__ import annotations
@@ -25,20 +23,14 @@ from app.domain.enums import OrderEvent
 from app.domain.exceptions import ConcurrencyError
 from app.domain.state_machine import transition
 from app.handlers.registry import HandlerContext, dispatch
+from app.observability import MetricUnit, logger, metrics
 from app.repositories.base import OrderRepository
 from app.repositories.idempotency_store import IdempotencyStore
 from app.repositories.support_ticket_repository import SupportTicketRepository
 
 
 class OrderService:
-    """Stateless coordinator around the order repository.
-
-    Concurrency safety is delegated to the storage layer: each save is
-    a conditional write keyed on ``order.version``. If two callers race,
-    one succeeds and the other receives ``ConcurrencyError``. The service
-    retries failed attempts with a small exponential backoff before
-    giving up.
-    """
+    """Stateless coordinator around the order repository."""
 
     def __init__(
         self,
@@ -55,17 +47,19 @@ class OrderService:
         self._retry_base_delay = retry_base_delay_seconds
 
     async def create_order(self, product_ids: list[str], amount: float) -> Order:
-        """Create a new order in the initial ``Pending`` state and persist it."""
         order = Order.create(product_ids=product_ids, amount=amount)
         await self._orders.save(order)
+        logger.info(
+            "order_created",
+            extra={"order_id": str(order.id), "amount": amount},
+        )
+        metrics.add_metric(name="OrdersCreated", unit=MetricUnit.Count, value=1)
         return order
 
     async def get_order(self, order_id: UUID) -> Order:
-        """Return the order with ``order_id`` or raise ``OrderNotFoundError``."""
         return await self._orders.get(order_id)
 
     async def list_orders(self) -> list[Order]:
-        """Return all orders in the system (no ordering guarantee)."""
         return await self._orders.list_all()
 
     async def process_event(
@@ -75,21 +69,10 @@ class OrderService:
         metadata: dict[str, Any] | None = None,
         idempotency_key: str | None = None,
     ) -> Order:
-        """Apply ``event`` to the order with ``order_id``.
-
-        Retries up to ``max_concurrency_retries`` times if the repository
-        rejects the save with ``ConcurrencyError`` — each retry re-reads
-        the order so the new version is taken into account.
-
-        Raises:
-            OrderNotFoundError: if the id does not exist.
-            InvalidTransitionError: if the (state, event) pair is invalid.
-            ConcurrencyError: if all retries fail.
-        """
         last_error: ConcurrencyError | None = None
         for attempt in range(self._max_concurrency_retries):
             try:
-                return await self._process_event_attempt(
+                result = await self._process_event_attempt(
                     order_id=order_id,
                     event=event,
                     metadata=metadata,
@@ -97,9 +80,24 @@ class OrderService:
                 )
             except ConcurrencyError as exc:
                 last_error = exc
+                metrics.add_metric(name="OptimisticLockRetries", unit=MetricUnit.Count, value=1)
                 if attempt < self._max_concurrency_retries - 1:
                     await asyncio.sleep(self._retry_base_delay * (attempt + 1))
+                continue
+
+            metrics.add_metric(name="EventsProcessed", unit=MetricUnit.Count, value=1)
+            metrics.add_metadata(key="event_type", value=event.value)
+            return result
+
         assert last_error is not None
+        logger.error(
+            "process_event_exhausted_retries",
+            extra={
+                "order_id": str(order_id),
+                "event": event.value,
+                "attempts": self._max_concurrency_retries,
+            },
+        )
         raise last_error
 
     async def _process_event_attempt(
@@ -109,10 +107,13 @@ class OrderService:
         metadata: dict[str, Any] | None,
         idempotency_key: str | None,
     ) -> Order:
-        """Single attempt of ``process_event``. May raise ``ConcurrencyError``."""
         if idempotency_key is not None:
             cached = await self._idempotency.get(idempotency_key)
             if cached is not None:
+                logger.info(
+                    "idempotency_cache_hit",
+                    extra={"key": idempotency_key, "order_id": str(cached.id)},
+                )
                 return cached
 
         order = await self._orders.get(order_id)
@@ -138,4 +139,14 @@ class OrderService:
         if idempotency_key is not None:
             await self._idempotency.put(idempotency_key, order)
 
+        logger.info(
+            "event_processed",
+            extra={
+                "order_id": str(order_id),
+                "event": event.value,
+                "from_state": previous_state.value,
+                "to_state": next_state.value,
+                "version": order.version,
+            },
+        )
         return order
