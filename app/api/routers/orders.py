@@ -57,3 +57,29 @@ async def process_event(
         idempotency_key=idempotency_key,
     )
     return OrderResponse.model_validate(order)
+
+
+@router.get(
+    "",
+    response_model=list[OrderResponse],
+    status_code=status.HTTP_200_OK,
+    summary="List all orders in the system.",
+)
+async def list_orders(service: OrderServiceDep) -> list[OrderResponse]:
+    orders = await service.list_orders()
+    return [OrderResponse.model_validate(order) for order in orders]
+
+
+@router.get(
+    "/{order_id}",
+    response_model=OrderResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Fetch a single order by id.",
+    responses={404: {"description": "Order not found."}},
+)
+async def get_order(
+    order_id: UUID,
+    service: OrderServiceDep,
+) -> OrderResponse:
+    order = await service.get_order(order_id)
+    return OrderResponse.model_validate(order)

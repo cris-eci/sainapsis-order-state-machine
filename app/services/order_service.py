@@ -117,3 +117,11 @@ class OrderService:
                 lock = asyncio.Lock()
                 self._locks[order_id] = lock
             return lock
+
+    async def get_order(self, order_id: UUID) -> Order:
+        """Return the order with ``order_id`` or raise OrderNotFoundError."""
+        return await self._orders.get(order_id)
+
+    async def list_orders(self) -> list[Order]:
+        """Return all orders in the system (no ordering guarantee)."""
+        return await self._orders.list_all()

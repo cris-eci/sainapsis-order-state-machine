@@ -148,3 +148,33 @@ async def test_independent_repository_instances(order: Order) -> None:
     await repo_a.save(order)
     with pytest.raises(OrderNotFoundError):
         await repo_b.get(order.id)
+
+
+async def test_list_all_returns_all_orders() -> None:
+    repo = InMemoryOrderRepository()
+    order_a = Order.create(product_ids=["sku-a"], amount=10.0)
+    order_b = Order.create(product_ids=["sku-b"], amount=20.0)
+    await repo.save(order_a)
+    await repo.save(order_b)
+
+    result = await repo.list_all()
+
+    assert len(result) == 2
+    assert {o.id for o in result} == {order_a.id, order_b.id}
+
+
+async def test_list_all_returns_empty_when_no_orders() -> None:
+    repo = InMemoryOrderRepository()
+    assert await repo.list_all() == []
+
+
+async def test_list_all_returns_defensive_copies() -> None:
+    repo = InMemoryOrderRepository()
+    order = Order.create(product_ids=["sku-1"], amount=10.0)
+    await repo.save(order)
+
+    listed = await repo.list_all()
+    listed[0].state = OrderState.CANCELLED
+
+    re_listed = await repo.list_all()
+    assert re_listed[0].state == OrderState.PENDING

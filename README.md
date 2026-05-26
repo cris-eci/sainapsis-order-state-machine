@@ -4,47 +4,29 @@ A REST API implementing an order processing state machine with concurrent event 
 
 > Backend technical assessment for Sainapsis.
 
-## Overview
+## What it does
 
-Production-style implementation of an order lifecycle service built around an explicit state machine. Orders move between **11 states** driven by **15 events**; the REST API exposes a subset of these for the MVP while the state machine module is complete and extensible by design.
+Manages orders through an 11-state lifecycle driven by 15 event triggers.
+The state machine is strict - events that don't define a transition from
+the current state are rejected with HTTP 409. Idempotent retries are
+supported via the standard `Idempotency-Key` header.
 
-**Stack:** Python 3.12 · FastAPI · Pydantic v2 · pytest · ruff · mypy.
+A handler registry lets new business rules be added by writing a single
+handler module - the example provided creates a support ticket whenever a
+payment failure exceeds USD 1,000.
 
 ## Architecture
 
-A layered architecture with strict dependency inversion: each outer layer depends only on the interface of the one below it. The domain layer is pure - no I/O, no framework - and the rest of the system orbits around it.
-
 ```
-┌──────────────────────────────────────────────────────────┐
-│  Handlers          (FastAPI routers)                     │  ← HTTP boundary
-│  - parse + validate requests, map exceptions to HTTP     │
-├──────────────────────────────────────────────────────────┤
-│  Services          (orchestration)                       │  ← use cases
-│  - create_order, process_event                           │
-│  - per-order asyncio.Lock for concurrency safety         │
-├──────────────────────────────────────────────────────────┤
-│  Repositories      (ABCs + in-memory impls)              │  ← persistence boundary
-│  - OrderRepository (abstract)                            │
-│  - InMemoryOrderRepository (concrete)                    │
-├──────────────────────────────────────────────────────────┤
-│  Events            (handler registry)                    │  ← extensibility point
-│  - @on(OrderEvent.PAYMENT_FAILED) decorator              │
-│  - PaymentFailedHandler (amount > $1000 → ticket)        │
-├──────────────────────────────────────────────────────────┤
-│  Domain            (pure, no I/O, no framework)          │  ← business invariants
-│  - OrderState, OrderEvent enums                          │
-│  - Order entity                                          │
-│  - state_machine.transition()                            │
-│  - domain exceptions                                     │
-└──────────────────────────────────────────────────────────┘
+app/
+├── domain/          # Pure business logic - entities, enums, state machine, exceptions
+├── repositories/    # Persistence ports (ABC) + in-memory implementations
+├── services/        # Orchestration: locks, transitions, handler dispatch
+├── handlers/        # Decorator-registered event handlers
+└── api/             # FastAPI layer: routers, schemas, exception handlers, DI
 ```
-
-### Why this layering
-
-- **Testability.** Services depend on the repository ABC, so unit tests inject in-memory fakes without touching a database.
-- **Domain purity.** The domain layer has zero dependencies on FastAPI, repositories, or anything I/O-related - it's a pure function library that can be reasoned about in isolation.
-- **Swappability.** Moving from in-memory storage to PostgreSQL or DynamoDB is a new implementation of `OrderRepository` and a wiring change - no business-logic changes.
-- **Extensibility.** Adding a new event-specific side effect (e.g. notify a webhook when an order is shipped) is a new handler registered via decorator - the state-machine and services are untouched.
+Strict dependency inversion: `api → services → repositories → domain`.
+The domain layer depends on nothing from the outer layers.
 
 ## State Machine
 
@@ -54,41 +36,104 @@ A layered architecture with strict dependency inversion: each outer layer depend
 - **15 events:** see [`app/domain/enums.py`](app/domain/enums.py).
 - **Universal cancel rule:** any non-terminal state can transition to `Cancelled` via the `orderCancelledByUser` event. Terminal states (`Delivered`, `Returned`, `Refunded`, `Cancelled`) reject it.
 
-## Project Structure
 
+## Endpoints
+
+| Method | Path | Description |
+|--------|------|-------------|
+| GET    | `/health` | Liveness probe |
+| POST   | `/orders` | Create order in `Pending` |
+| GET    | `/orders` | List all orders |
+| GET    | `/orders/{id}` | Fetch one order |
+| POST   | `/orders/{id}/events` | Apply event (advances state machine) |
+
+Interactive docs at `http://localhost:8000/docs` once running.
+
+### Error codes
+
+| Status | When |
+|--------|------|
+| 404 | Order id does not exist |
+| 409 | Event is not a valid transition from current state |
+| 422 | Request body / path param failed validation |
+
+All errors follow the shape:
+```json
+{
+  "error": "invalid_transition",
+  "message": "Event 'itemDispatched' is not valid from state 'Pending'.",
+  "details": { "state": "Pending", "event": "itemDispatched" }
+}
 ```
-sainapsis-order-state-machine-assessment/
-├── app/
-│   ├── domain/         # Pure: enums, entities, state machine, exceptions
-│   ├── repositories/   # Repository ABCs + in-memory impls
-│   ├── services/       # Orchestration: create_order, process_event
-│   ├── events/         # Handler registry + handlers
-│   └── handlers/       # FastAPI routers (REST layer)
-├── tests/
-│   ├── unit/           # Domain + service tests (no I/O)
-│   └── integration/    # API end-to-end tests
-├── docs/               # Diagrams and supporting documentation
-├── pyproject.toml      # Project metadata, deps, tool configs
-└── README.md
-```
 
-## Running locally
+### Idempotency
 
-> Endpoints are not yet exposed. This section will be completed once `v0.4-api` is reached.
+`POST /orders/{id}/events` accepts an optional `Idempotency-Key` header.
+The first call with a given key is processed normally; subsequent calls
+with the same key return the cached result without re-applying the
+transition or re-dispatching handlers. Errors are not cached so transient
+failures can be retried.
+
+ ## Running
+
+### With Python directly
 
 ```bash
-# Setup
-python3.12 -m venv venv
+python -m venv venv
 source venv/bin/activate
-pip install -e ".[dev]"
-
-# Quality checks
-ruff check .
-ruff format --check .
-mypy app
-pytest
+pip install -r requirements.txt
+uvicorn app.main:app --reload
 ```
 
-## License
+### With Docker
 
-MIT - see [LICENSE](LICENSE).
+```bash
+docker build -t sainapsis-orders .
+docker run -p 8000:8000 sainapsis-orders
+```
+
+## Testing
+
+```bash
+pytest                                  # full suite
+pytest tests/unit                       # domain + service + repository unit tests
+pytest tests/integration                # API tests via TestClient
+```
+
+Current count: ~235 tests covering the state machine exhaustively
+(parametrized over every state × event), repository semantics,
+service orchestration including concurrency and idempotency, handler
+registry, and end-to-end HTTP flows.
+
+## Quality gates
+
+```bash
+ruff check app/ tests/        # lint
+ruff format --check app/ tests/   # formatting
+mypy app/ tests/              # static types
+```
+
+## Design decisions
+
+- **Storage**: in-memory with defensive deepcopy on every read/write,
+  plus optimistic-lock via a `version` field on each order. Swapping for
+  Postgres means writing one new `OrderRepository` subclass - no other
+  module changes.
+- **Concurrency**: per-order `asyncio.Lock` registry. Two events targeting
+  the same order are serialized; events for different orders run in
+  parallel.
+- **Handler extensibility**: `@on(OrderEvent.X)` decorator registers
+  handlers at import time. Adding a new rule means writing a new module
+  in `app/handlers/`; the service stays unchanged (Open/Closed).
+- **Idempotency cache**: in-memory store with no TTL. Production
+  deployments should add an eviction policy (Stripe uses 24h) - see
+  `app/repositories/idempotency_store.py`.
+
+## Limitations / next steps
+
+- Single-process only (in-memory storage). Production needs a real
+  database + a shared lock (Redis, Postgres advisory locks).
+- No TTL on idempotency cache (see above).
+- No authentication / authorization.
+- No structured logging or distributed tracing.
+- No metrics endpoint.

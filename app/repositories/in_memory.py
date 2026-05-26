@@ -38,3 +38,6 @@ class InMemoryOrderRepository(OrderRepository):
                 actual_version=order.version,
             )
         self._orders[order.id] = copy.deepcopy(order)
+
+    async def list_all(self) -> list[Order]:
+        return [copy.deepcopy(order) for order in self._orders.values()]
