@@ -1,3 +1,5 @@
+"""Repository port for orders."""
+
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
@@ -29,3 +31,6 @@ class OrderRepository(ABC):
         rejected with ``ConcurrencyError``. Callers are responsible for
         bumping ``order.version`` on each successful state transition.
         """
+
+    @abstractmethod
+    async def list_all(self) -> list[Order]: ...

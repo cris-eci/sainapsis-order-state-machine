@@ -280,3 +280,37 @@ async def test_failed_transition_is_not_cached(service: OrderService) -> None:
         order.id, OrderEvent.NO_VERIFICATION_NEEDED, idempotency_key="k1"
     )
     assert result.state == OrderState.PENDING_PAYMENT
+
+
+# ---------------------------------------------------------------------------
+# Read operations
+# ---------------------------------------------------------------------------
+
+
+async def test_get_order_returns_existing_order(service: OrderService) -> None:
+    created = await service.create_order(product_ids=["sku-1"], amount=10.0)
+
+    fetched = await service.get_order(created.id)
+
+    assert fetched.id == created.id
+    assert fetched.state == OrderState.PENDING
+
+
+async def test_get_order_unknown_raises(service: OrderService) -> None:
+    from uuid import uuid4
+
+    with pytest.raises(OrderNotFoundError):
+        await service.get_order(uuid4())
+
+
+async def test_list_orders_returns_all(service: OrderService) -> None:
+    a = await service.create_order(product_ids=["sku-a"], amount=10.0)
+    b = await service.create_order(product_ids=["sku-b"], amount=20.0)
+
+    result = await service.list_orders()
+
+    assert {o.id for o in result} == {a.id, b.id}
+
+
+async def test_list_orders_empty(service: OrderService) -> None:
+    assert await service.list_orders() == []
