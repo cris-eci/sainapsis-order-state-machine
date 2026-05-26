@@ -48,3 +48,21 @@ class OrderResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
     events: list[OrderEventLogResponse]
+
+
+class ProcessEventRequest(BaseModel):
+    """Request body for ``POST /orders/{id}/events``."""
+
+    event: OrderEvent
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class ErrorResponse(BaseModel):
+    """Standard error body returned by the global exception handlers."""
+
+    error: str = Field(description="Machine-readable error code.")
+    message: str = Field(description="Human-readable explanation.")
+    details: dict[str, Any] = Field(
+        default_factory=dict,
+        description="Structured context (state, event, etc.).",
+    )

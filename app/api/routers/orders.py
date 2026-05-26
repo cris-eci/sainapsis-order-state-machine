@@ -3,16 +3,18 @@
 from __future__ import annotations
 
 from typing import Annotated
+from uuid import UUID
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Header, status
 
-from app.api.deps import get_order_service
-from app.api.schemas import CreateOrderRequest, OrderResponse
-from app.services.order_service import OrderService
+from app.api.deps import OrderServiceDep
+from app.api.schemas import (
+    CreateOrderRequest,
+    OrderResponse,
+    ProcessEventRequest,
+)
 
 router = APIRouter(prefix="/orders", tags=["orders"])
-
-OrderServiceDep = Annotated[OrderService, Depends(get_order_service)]
 
 
 @router.post(
@@ -28,5 +30,30 @@ async def create_order(
     order = await service.create_order(
         product_ids=body.product_ids,
         amount=body.amount,
+    )
+    return OrderResponse.model_validate(order)
+
+
+@router.post(
+    "/{order_id}/events",
+    response_model=OrderResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Apply an event to an existing order, advancing the state machine.",
+    responses={
+        404: {"description": "Order not found."},
+        409: {"description": "Event is not a valid transition from the current state."},
+    },
+)
+async def process_event(
+    order_id: UUID,
+    body: ProcessEventRequest,
+    service: OrderServiceDep,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+) -> OrderResponse:
+    order = await service.process_event(
+        order_id=order_id,
+        event=body.event,
+        metadata=body.metadata,
+        idempotency_key=idempotency_key,
     )
     return OrderResponse.model_validate(order)

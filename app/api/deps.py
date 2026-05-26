@@ -7,6 +7,10 @@ reused across requests. In tests, ``app.dependency_overrides`` swaps
 
 from __future__ import annotations
 
+from typing import Annotated
+
+from fastapi import Depends
+
 from app.handlers import payment_failed_handler  # noqa: F401  -- triggers registration
 from app.repositories.idempotency_store import (
     IdempotencyStore,
@@ -37,3 +41,6 @@ def get_order_service() -> OrderService:
 def get_support_ticket_repository() -> SupportTicketRepository:
     """Expose the ticket repository (used by tests + future endpoints)."""
     return _support_ticket_repository
+
+
+OrderServiceDep = Annotated[OrderService, Depends(get_order_service)]
