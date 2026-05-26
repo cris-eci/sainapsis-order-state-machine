@@ -220,3 +220,10 @@ __marimo__/
 
 # mine
 scripts/
+
+# Terraform
+infra/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.example.tfvars

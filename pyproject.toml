@@ -37,6 +37,10 @@ packages = ["app"]
 line-length = 100
 target-version = "py312"
 
+[[tool.mypy.overrides]]
+module = ["boto3.*", "boto3"]
+ignore_missing_imports = true
+
 [tool.ruff.lint]
 select = ["E", "W", "F", "I", "B", "UP", "N", "SIM"]
 
@@ -59,3 +63,8 @@ asyncio_mode = "auto"
 testpaths = ["tests"]
 python_files = ["test_*.py"]
 addopts = "-ra --strict-markers"
+env = [
+    "POWERTOOLS_LOG_LEVEL=ERROR",
+    "POWERTOOLS_SERVICE_NAME=sainapsis-orders-test",
+    "POWERTOOLS_METRICS_NAMESPACE=SainapsisOrdersTest",
+]
