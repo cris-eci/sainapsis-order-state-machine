@@ -50,9 +50,28 @@ docker buildx build \
   --push \
   .
 
-echo "==> Step 4/4: full terraform apply"
+echo "==> Step 4/5: full terraform apply"
 cd infra
 terraform apply -auto-approve -var="image_tag=${TAG}"
+
+# Terraform tracks image_uri (the tag string), not the digest behind it.
+# When the tag is reused (e.g. :latest), Terraform sees no diff and Lambda
+# never reloads the new image. This step forces Lambda to pull the digest
+# currently pointed to by the tag, so a fresh push is always picked up.
+echo "==> Step 5/5: refresh Lambda image"
+LAMBDA_NAME=$(terraform output -raw lambda_function_name)
+aws lambda update-function-code \
+  --function-name "${LAMBDA_NAME}" \
+  --image-uri "${IMAGE_URI}" \
+  --region "${REGION}" \
+  --no-cli-pager \
+  --output text > /dev/null
+
+# Wait until Lambda finishes pulling the new image so the deploy is
+# observable from the API immediately after the script returns.
+aws lambda wait function-updated \
+  --function-name "${LAMBDA_NAME}" \
+  --region "${REGION}"
 
 echo ""
 echo "✅ Deployed."
