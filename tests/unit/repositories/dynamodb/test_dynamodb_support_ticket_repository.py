@@ -25,13 +25,18 @@ def _repo(session: aioboto3.Session, endpoint: str) -> DynamoDBSupportTicketRepo
 async def test_save_and_list_by_order(aws_endpoint: str, session: aioboto3.Session) -> None:
     repo = _repo(session, aws_endpoint)
     order_id = uuid4()
-    ticket = SupportTicket(order_id=order_id, reason="high_value", metadata={"x": 1})
+    ticket = SupportTicket(
+        order_id=order_id,
+        reason="high_value",
+        metadata={"amount": 1500.0, "gateway": {"latency_ms": 22.5}},
+    )
 
     await repo.save(ticket)
     listed = await repo.list_for_order(order_id)
 
     assert len(listed) == 1
     assert listed[0].reason == "high_value"
+    assert listed[0].metadata == {"amount": 1500.0, "gateway": {"latency_ms": 22.5}}
 
 
 async def test_list_for_order_isolates(aws_endpoint: str, session: aioboto3.Session) -> None:

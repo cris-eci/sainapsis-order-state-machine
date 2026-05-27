@@ -32,13 +32,35 @@ def _decimal_to_float(value: Any) -> float:
     return float(value)
 
 
+def _to_dynamodb_value(value: Any) -> Any:
+    """Recursively convert Python values into DynamoDB-safe primitives."""
+    if isinstance(value, float):
+        return _to_decimal(value)
+    if isinstance(value, dict):
+        return {k: _to_dynamodb_value(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_to_dynamodb_value(v) for v in value]
+    return value
+
+
+def _from_dynamodb_value(value: Any) -> Any:
+    """Recursively convert DynamoDB values back into API/domain-friendly values."""
+    if isinstance(value, Decimal):
+        return _decimal_to_float(value)
+    if isinstance(value, dict):
+        return {k: _from_dynamodb_value(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_from_dynamodb_value(v) for v in value]
+    return value
+
+
 def _event_log_to_item(event_log: OrderEventLog) -> dict[str, Any]:
     return {
         "event": event_log.event.value,
         "from_state": event_log.from_state.value,
         "to_state": event_log.to_state.value,
         "occurred_at": event_log.occurred_at.isoformat(),
-        "metadata": event_log.metadata,
+        "metadata": _to_dynamodb_value(event_log.metadata),
     }
 
 
@@ -48,7 +70,7 @@ def _event_log_from_item(item: dict[str, Any]) -> OrderEventLog:
         from_state=OrderState(item["from_state"]),
         to_state=OrderState(item["to_state"]),
         occurred_at=datetime.fromisoformat(item["occurred_at"]),
-        metadata=dict(item.get("metadata") or {}),
+        metadata=dict(_from_dynamodb_value(item.get("metadata") or {})),
     )
 
 
@@ -85,7 +107,7 @@ def ticket_to_item(ticket: SupportTicket) -> dict[str, Any]:
         "id": str(ticket.id),
         "order_id": str(ticket.order_id),
         "reason": ticket.reason,
-        "metadata": ticket.metadata,
+        "metadata": _to_dynamodb_value(ticket.metadata),
         "created_at": ticket.created_at.isoformat(),
     }
 
@@ -95,6 +117,6 @@ def ticket_from_item(item: dict[str, Any]) -> SupportTicket:
         id=UUID(item["id"]),
         order_id=UUID(item["order_id"]),
         reason=item["reason"],
-        metadata=dict(item.get("metadata") or {}),
+        metadata=dict(_from_dynamodb_value(item.get("metadata") or {})),
         created_at=datetime.fromisoformat(item["created_at"]),
     )
