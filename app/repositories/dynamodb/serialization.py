@@ -1,0 +1,100 @@
+"""Serialization helpers between domain entities and DynamoDB items.
+
+DynamoDB items are plain dicts of primitives (string, number, list, map).
+Domain entities are dataclasses with UUIDs, datetimes, enums, and nested
+event logs. These helpers bridge the two without leaking either
+representation into the other layer.
+
+Floats are converted to ``Decimal`` because DynamoDB rejects float types
+(precision concerns). On the way back, Decimals are converted to floats
+for use in the domain layer, which treats ``amount`` as a float.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+from decimal import Decimal
+from typing import Any
+from uuid import UUID
+
+from app.domain.entities import Order, OrderEventLog
+from app.domain.enums import OrderEvent, OrderState
+from app.repositories.support_ticket_repository import SupportTicket
+
+
+def _to_decimal(value: float) -> Decimal:
+    """DynamoDB rejects float; wrap as Decimal preserving str representation."""
+    return Decimal(str(value))
+
+
+def _decimal_to_float(value: Any) -> float:
+    """DynamoDB returns Decimal for numbers; cast back to float for the domain."""
+    return float(value)
+
+
+def _event_log_to_item(event_log: OrderEventLog) -> dict[str, Any]:
+    return {
+        "event": event_log.event.value,
+        "from_state": event_log.from_state.value,
+        "to_state": event_log.to_state.value,
+        "occurred_at": event_log.occurred_at.isoformat(),
+        "metadata": event_log.metadata,
+    }
+
+
+def _event_log_from_item(item: dict[str, Any]) -> OrderEventLog:
+    return OrderEventLog(
+        event=OrderEvent(item["event"]),
+        from_state=OrderState(item["from_state"]),
+        to_state=OrderState(item["to_state"]),
+        occurred_at=datetime.fromisoformat(item["occurred_at"]),
+        metadata=dict(item.get("metadata") or {}),
+    )
+
+
+def order_to_item(order: Order) -> dict[str, Any]:
+    """Serialize an ``Order`` into a DynamoDB item."""
+    return {
+        "id": str(order.id),
+        "state": order.state.value,
+        "product_ids": list(order.product_ids),
+        "amount": _to_decimal(order.amount),
+        "version": order.version,
+        "created_at": order.created_at.isoformat(),
+        "updated_at": order.updated_at.isoformat(),
+        "events": [_event_log_to_item(e) for e in order.events],
+    }
+
+
+def order_from_item(item: dict[str, Any]) -> Order:
+    """Reconstruct an ``Order`` from a DynamoDB item."""
+    return Order(
+        id=UUID(item["id"]),
+        state=OrderState(item["state"]),
+        product_ids=list(item["product_ids"]),
+        amount=_decimal_to_float(item["amount"]),
+        version=int(item["version"]),
+        created_at=datetime.fromisoformat(item["created_at"]),
+        updated_at=datetime.fromisoformat(item["updated_at"]),
+        events=[_event_log_from_item(e) for e in item.get("events", [])],
+    )
+
+
+def ticket_to_item(ticket: SupportTicket) -> dict[str, Any]:
+    return {
+        "id": str(ticket.id),
+        "order_id": str(ticket.order_id),
+        "reason": ticket.reason,
+        "metadata": ticket.metadata,
+        "created_at": ticket.created_at.isoformat(),
+    }
+
+
+def ticket_from_item(item: dict[str, Any]) -> SupportTicket:
+    return SupportTicket(
+        id=UUID(item["id"]),
+        order_id=UUID(item["order_id"]),
+        reason=item["reason"],
+        metadata=dict(item.get("metadata") or {}),
+        created_at=datetime.fromisoformat(item["created_at"]),
+    )
