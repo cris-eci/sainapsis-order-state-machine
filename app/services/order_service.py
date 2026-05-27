@@ -134,7 +134,18 @@ class OrderService:
             )
         )
         await self._orders.save(order)
-        await dispatch(event, order, metadata or {}, self._handler_context)
+        try:
+            await dispatch(event, order, metadata or {}, self._handler_context)
+        except Exception:
+            # Side effects must not break the primary state transition once
+            # the order was persisted successfully.
+            logger.exception(
+                "event_side_effect_failed",
+                extra={
+                    "order_id": str(order_id),
+                    "event": event.value,
+                },
+            )
 
         if idempotency_key is not None:
             await self._idempotency.put(idempotency_key, order)
