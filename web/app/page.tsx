@@ -1,6 +1,7 @@
   "use client";
 
   import { useEffect, useMemo, useState } from "react";
+  import { useRouter } from "next/navigation";
   import { api } from "@/lib/api";
   import type { Order, OrderState } from "@/lib/types";
   import { OrderCard } from "@/components/OrderCard";
@@ -20,9 +21,12 @@
   ];
 
   export default function HomePage() {
+    const router = useRouter();
     const [orders, setOrders] = useState<Order[] | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [filter, setFilter] = useState<OrderState | "All">("All");
+    const [lookupId, setLookupId] = useState("");
+    const [lookupError, setLookupError] = useState<string | null>(null);
 
     useEffect(() => {
       api.listOrders().then(setOrders).catch((e) => setError((e as Error).message));
@@ -47,6 +51,70 @@
               ? "Loading..."
               : `${filtered.length} of ${orders.length} order${orders.length === 1 ? "" : "s"}`}
           </p>
+        </div>
+
+        <div>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              setLookupError(null);
+              const trimmed = lookupId.trim().toLowerCase();
+              if (!trimmed) return;
+
+              // Cards display only the first 8 chars of the UUID; resolve
+              // prefixes against the loaded orders so a copy/paste from a
+              // card "just works".
+              const match = orders?.find((o) =>
+                o.id.toLowerCase().startsWith(trimmed),
+              );
+              if (match) {
+                router.push(`/orders/${match.id}`);
+                return;
+              }
+
+              // Full UUID format: navigate even if not in the current list
+              // (the detail page handles notFound).
+              const fullUuid =
+                /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+              if (fullUuid.test(trimmed)) {
+                router.push(`/orders/${trimmed}`);
+                return;
+              }
+
+              setLookupError(
+                orders === null
+                  ? "Orders are still loading, try again in a moment."
+                  : "No order matches. Paste the full UUID or the short prefix shown on a card.",
+              );
+            }}
+            className="flex gap-2"
+            aria-label="Open order by ID"
+          >
+            <input
+              type="text"
+              value={lookupId}
+              onChange={(e) => {
+                setLookupId(e.target.value);
+                if (lookupError) setLookupError(null);
+              }}
+              placeholder="Open order by ID (UUID or short prefix)…"
+              spellCheck={false}
+              autoComplete="off"
+              className="flex-1 rounded-md border-0 bg-bg px-3 py-2 font-mono text-sm text-fg shadow-sm ring-1 ring-inset ring-border focus:ring-2 focus:ring-inset focus:ring-accent"
+            />
+            <button
+              type="submit"
+              disabled={!lookupId.trim()}
+              className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-fg shadow-sm transition hover:bg-accent-hover disabled:opacity-40 focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-bg"
+            >
+              Open
+            </button>
+          </form>
+          {lookupError && (
+            <p className="mt-2 text-xs text-rose-600 dark:text-rose-400">
+              {lookupError}
+            </p>
+          )}
         </div>
 
         <div className="flex gap-1 overflow-x-auto pb-2 -mx-1 px-1">

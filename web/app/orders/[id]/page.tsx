@@ -24,7 +24,9 @@ export default function OrderDetailPage() {
       .then(setOrder)
       .catch((e) => {
         const err = e as { status?: number };
-        if (err.status === 404) setNotFound(true);
+        // 422 happens when the path param isn't a valid UUID. From the
+        // user's perspective that's the same as the order not existing.
+        if (err.status === 404 || err.status === 422) setNotFound(true);
         else console.error(e);
       });
   }, [id]);
