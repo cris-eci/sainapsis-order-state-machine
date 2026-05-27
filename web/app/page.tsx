@@ -4,6 +4,10 @@
   import { useRouter } from "next/navigation";
   import { api } from "@/lib/api";
   import type { Order, OrderState } from "@/lib/types";
+  import {
+    canSubmitOrderLookup,
+    resolveOrderLookup,
+  } from "@/lib/order-lookup";
   import { OrderCard } from "@/components/OrderCard";
   import { OrderCardSkeleton } from "@/components/Skeleton";
   import { EmptyState } from "@/components/EmptyState";
@@ -27,6 +31,8 @@
     const [filter, setFilter] = useState<OrderState | "All">("All");
     const [lookupId, setLookupId] = useState("");
     const [lookupError, setLookupError] = useState<string | null>(null);
+    const lookupNeedsMoreCharacters =
+      lookupId.trim().length > 0 && !canSubmitOrderLookup(lookupId);
 
     useEffect(() => {
       api.listOrders().then(setOrders).catch((e) => setError((e as Error).message));
@@ -58,45 +64,31 @@
             onSubmit={(e) => {
               e.preventDefault();
               setLookupError(null);
-              const trimmed = lookupId.trim().toLowerCase();
-              if (!trimmed) return;
 
-              // Full UUID format: navigate even if not in the current list
-              // (the detail page handles notFound / 422).
-              const fullUuid =
-                /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-              if (fullUuid.test(trimmed)) {
-                router.push(`/orders/${trimmed}`);
+              const result = resolveOrderLookup(lookupId, orders);
+
+              if (result.kind === "empty") return;
+
+              if (result.kind === "full" || result.kind === "match") {
+                router.push(`/orders/${result.id}`);
                 return;
               }
 
-              // Cards display the first 8 chars of the UUID; require at
-              // least that many characters to avoid accidental matches
-              // ("12" should not jump to a random order).
-              if (trimmed.length < 8) {
+              if (result.kind === "too_short") {
                 setLookupError(
-                  "Type at least 8 characters of the ID, or paste the full UUID.",
+                  `Type at least ${result.minimum} characters of the ID, or paste the full UUID.`,
                 );
                 return;
               }
 
-              if (orders === null) {
+              if (result.kind === "loading") {
                 setLookupError("Orders are still loading, try again in a moment.");
                 return;
               }
 
-              const matches = orders.filter((o) =>
-                o.id.toLowerCase().startsWith(trimmed),
-              );
-
-              if (matches.length === 1) {
-                router.push(`/orders/${matches[0].id}`);
-                return;
-              }
-
-              if (matches.length > 1) {
+              if (result.kind === "ambiguous") {
                 setLookupError(
-                  `${matches.length} orders match that prefix — type more characters.`,
+                  `${result.count} orders match that prefix — type more characters.`,
                 );
                 return;
               }
@@ -122,7 +114,7 @@
             />
             <button
               type="submit"
-              disabled={!lookupId.trim()}
+              disabled={!canSubmitOrderLookup(lookupId)}
               className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-fg shadow-sm transition hover:bg-accent-hover disabled:opacity-40 focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-bg"
             >
               Open
@@ -131,6 +123,11 @@
           {lookupError && (
             <p className="mt-2 text-xs text-rose-600 dark:text-rose-400">
               {lookupError}
+            </p>
+          )}
+          {lookupNeedsMoreCharacters && !lookupError && (
+            <p className="mt-2 text-xs text-fg-muted">
+              Type at least 8 characters of the ID, or paste the full UUID.
             </p>
           )}
         </div>
