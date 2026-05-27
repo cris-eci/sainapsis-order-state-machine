@@ -10,6 +10,7 @@ import { Timeline } from "@/components/Timeline";
 import { EventForm } from "@/components/EventForm";
 import { Skeleton } from "@/components/Skeleton";
 import { RelativeTime } from "@/components/RelativeTime";
+import { StateMachineDiagram } from "@/components/StateMachineDiagram";
 import { formatMoney } from "@/lib/format";
 
 export default function OrderDetailPage() {
@@ -107,6 +108,13 @@ export default function OrderDetailPage() {
           <EventForm order={order} onUpdated={setOrder} />
         </aside>
       </div>
+
+      <section className="pt-2">
+        <h2 className="mb-4 text-sm font-medium uppercase tracking-wider text-fg-muted">
+          State machine
+        </h2>
+        <StateMachineDiagram currentState={order.state} />
+      </section>
     </div>
   );
 }
