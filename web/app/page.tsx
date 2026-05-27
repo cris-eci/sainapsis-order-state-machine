@@ -61,19 +61,8 @@
               const trimmed = lookupId.trim().toLowerCase();
               if (!trimmed) return;
 
-              // Cards display only the first 8 chars of the UUID; resolve
-              // prefixes against the loaded orders so a copy/paste from a
-              // card "just works".
-              const match = orders?.find((o) =>
-                o.id.toLowerCase().startsWith(trimmed),
-              );
-              if (match) {
-                router.push(`/orders/${match.id}`);
-                return;
-              }
-
               // Full UUID format: navigate even if not in the current list
-              // (the detail page handles notFound).
+              // (the detail page handles notFound / 422).
               const fullUuid =
                 /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
               if (fullUuid.test(trimmed)) {
@@ -81,10 +70,39 @@
                 return;
               }
 
+              // Cards display the first 8 chars of the UUID; require at
+              // least that many characters to avoid accidental matches
+              // ("12" should not jump to a random order).
+              if (trimmed.length < 8) {
+                setLookupError(
+                  "Type at least 8 characters of the ID, or paste the full UUID.",
+                );
+                return;
+              }
+
+              if (orders === null) {
+                setLookupError("Orders are still loading, try again in a moment.");
+                return;
+              }
+
+              const matches = orders.filter((o) =>
+                o.id.toLowerCase().startsWith(trimmed),
+              );
+
+              if (matches.length === 1) {
+                router.push(`/orders/${matches[0].id}`);
+                return;
+              }
+
+              if (matches.length > 1) {
+                setLookupError(
+                  `${matches.length} orders match that prefix — type more characters.`,
+                );
+                return;
+              }
+
               setLookupError(
-                orders === null
-                  ? "Orders are still loading, try again in a moment."
-                  : "No order matches. Paste the full UUID or the short prefix shown on a card.",
+                "No order matches. Paste the full UUID or the short prefix shown on a card.",
               );
             }}
             className="flex gap-2"
