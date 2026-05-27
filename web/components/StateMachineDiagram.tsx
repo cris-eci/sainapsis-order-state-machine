@@ -1,9 +1,8 @@
 "use client";
 
 import { OrderStateValues, type OrderEvent, type OrderState } from "@/lib/types";
+import { TRANSITIONS, nextState } from "@/lib/state-machine";
 
-// Node positions laid out as a left-to-right lifecycle with the reverse
-// flow on the row below and the Cancelled terminal off to the top-right.
 const NODES: Record<OrderState, { x: number; y: number }> = {
   Pending: { x: 280, y: 30 },
   OnHold: { x: 130, y: 110 },
@@ -18,30 +17,57 @@ const NODES: Record<OrderState, { x: number; y: number }> = {
   Refunded: { x: 130, y: 270 },
 };
 
-type Edge = { from: OrderState; to: OrderState; event: OrderEvent };
+type EdgeKind = "normal" | "issue" | "cancel";
+type Edge = { from: OrderState; to: OrderState; event: OrderEvent; kind: EdgeKind };
 
-const EDGES: Edge[] = [
-  { from: "Pending", to: "OnHold", event: "pendingBiometricalVerification" },
-  { from: "Pending", to: "PendingPayment", event: "noVerificationNeeded" },
-  { from: "Pending", to: "Cancelled", event: "paymentFailed" },
-  { from: "OnHold", to: "PendingPayment", event: "biometricalVerificationSuccessful" },
-  { from: "OnHold", to: "Cancelled", event: "verificationFailed" },
-  { from: "PendingPayment", to: "Confirmed", event: "paymentSuccessful" },
-  { from: "PendingPayment", to: "Cancelled", event: "paymentFailed" },
-  { from: "Confirmed", to: "Processing", event: "preparingShipment" },
-  { from: "Processing", to: "Shipped", event: "itemDispatched" },
-  { from: "Shipped", to: "Delivered", event: "itemReceivedByCustomer" },
-  { from: "Shipped", to: "Returning", event: "deliveryIssue" },
-  { from: "Delivered", to: "Returning", event: "returnInitiatedByCustomer" },
-  { from: "Returning", to: "Returned", event: "itemReceivedBack" },
-  { from: "Returned", to: "Refunded", event: "refundProcessed" },
-];
+const EVENT_KIND: Record<OrderEvent, EdgeKind> = {
+  pendingBiometricalVerification: "issue",
+  noVerificationNeeded: "normal",
+  biometricalVerificationSuccessful: "normal",
+  paymentSuccessful: "normal",
+  preparingShipment: "normal",
+  itemDispatched: "normal",
+  itemReceivedByCustomer: "normal",
+  deliveryIssue: "issue",
+  returnInitiatedByCustomer: "normal",
+  itemReceivedBack: "normal",
+  refundProcessed: "normal",
+  paymentFailed: "cancel",
+  verificationFailed: "cancel",
+  orderCancelledByUser: "cancel",
+  orderCancelled: "cancel",
+};
+
+const EDGE_COLORS: Record<EdgeKind, string> = {
+  normal: "#16a34a",
+  issue: "#d97706",
+  cancel: "#dc2626",
+};
+const EDGE_MUTED = "rgb(var(--fg-subtle))";
+
+type StateTone = { fill: string; stroke: string; text: string };
+const STATE_TONES: Record<OrderState, StateTone> = {
+  Pending: { fill: "#fef3c7", stroke: "#d97706", text: "#78350f" },
+  OnHold: { fill: "#fef3c7", stroke: "#d97706", text: "#78350f" },
+  PendingPayment: { fill: "#fef3c7", stroke: "#d97706", text: "#78350f" },
+  Confirmed: { fill: "#e0e7ff", stroke: "#4f46e5", text: "#312e81" },
+  Processing: { fill: "#e0e7ff", stroke: "#4f46e5", text: "#312e81" },
+  Shipped: { fill: "#e0e7ff", stroke: "#4f46e5", text: "#312e81" },
+  Delivered: { fill: "#d1fae5", stroke: "#059669", text: "#064e3b" },
+  Returning: { fill: "#f1f5f9", stroke: "#475569", text: "#0f172a" },
+  Returned: { fill: "#f1f5f9", stroke: "#475569", text: "#0f172a" },
+  Refunded: { fill: "#d1fae5", stroke: "#059669", text: "#064e3b" },
+  Cancelled: { fill: "#ffe4e6", stroke: "#e11d48", text: "#881337" },
+};
+
+const EDGES: Edge[] = Object.entries(TRANSITIONS).map(([k, to]) => {
+  const [from, event] = k.split("::") as [OrderState, OrderEvent];
+  return { from, to, event, kind: EVENT_KIND[event] };
+});
 
 const NODE_W = 110;
 const NODE_H = 34;
 
-// Returns the line endpoints offset to the rectangle border (not the centers),
-// so arrowheads land on the outside edges of each node.
 function edgePoints(from: OrderState, to: OrderState) {
   const f = NODES[from];
   const t = NODES[to];
@@ -53,7 +79,6 @@ function edgePoints(from: OrderState, to: OrderState) {
   const h = NODE_H / 2;
   const cos = Math.cos(angle);
   const sin = Math.sin(angle);
-  // Clamp to rect: smaller of horizontal/vertical edge intersection distance.
   const tx = Math.abs(cos) < 1e-6 ? Infinity : w / Math.abs(cos);
   const ty = Math.abs(sin) < 1e-6 ? Infinity : h / Math.abs(sin);
   const dist = Math.min(tx, ty);
@@ -66,28 +91,34 @@ function edgePoints(from: OrderState, to: OrderState) {
   };
 }
 
-function edgeLabelPosition(from: OrderState, to: OrderState) {
-  const f = NODES[from];
-  const t = NODES[to];
-  const mx = (f.x + t.x) / 2;
-  const my = (f.y + t.y) / 2;
-
-  const dx = t.x - f.x;
-  const dy = t.y - f.y;
-  const len = Math.hypot(dx, dy) || 1;
-  const nx = -dy / len;
-  const ny = dx / len;
-
-  return { x: mx + nx * 10, y: my + ny * 10 };
-}
-
 export function StateMachineDiagram({
   currentState,
 }: {
   currentState: OrderState;
 }) {
+  const universalCancelTarget = nextState(currentState, "orderCancelledByUser");
+  const hasExplicitCancelEdge = EDGES.some(
+    (edge) => edge.from === currentState && edge.event === "orderCancelledByUser",
+  );
+  const showUniversalCancelEdge =
+    universalCancelTarget === "Cancelled" &&
+    currentState !== "Cancelled" &&
+    !hasExplicitCancelEdge;
+
+  const dynamicEdges: Edge[] = showUniversalCancelEdge
+    ? [
+        {
+          from: currentState,
+          to: "Cancelled",
+          event: "orderCancelledByUser",
+          kind: "cancel",
+        },
+      ]
+    : [];
+  const allEdges = [...EDGES, ...dynamicEdges];
+
   const reachableStates = new Set(
-    EDGES.filter((e) => e.from === currentState).map((e) => e.to),
+    allEdges.filter((e) => e.from === currentState).map((e) => e.to),
   );
 
   return (
@@ -108,26 +139,29 @@ export function StateMachineDiagram({
             markerHeight="6"
             orient="auto-start-reverse"
           >
-            <path d="M 0 0 L 10 5 L 0 10 z" fill="rgb(var(--fg-subtle) / 0.6)" />
+            <path d="M 0 0 L 10 5 L 0 10 z" fill={EDGE_MUTED} />
           </marker>
-          <marker
-            id="arrow-active"
-            viewBox="0 0 10 10"
-            refX="9"
-            refY="5"
-            markerWidth="7"
-            markerHeight="7"
-            orient="auto-start-reverse"
-          >
-            <path d="M 0 0 L 10 5 L 0 10 z" fill="rgb(var(--accent))" />
-          </marker>
+          {Object.entries(EDGE_COLORS).map(([kind, color]) => (
+            <marker
+              key={kind}
+              id={`arrow-${kind}`}
+              viewBox="0 0 10 10"
+              refX="9"
+              refY="5"
+              markerWidth="6"
+              markerHeight="6"
+              orient="auto-start-reverse"
+            >
+              <path d="M 0 0 L 10 5 L 0 10 z" fill={color} />
+            </marker>
+          ))}
         </defs>
 
-        {/* Edges */}
         <g fill="none">
-          {EDGES.map((edge, idx) => {
+          {allEdges.map((edge, idx) => {
             const p = edgePoints(edge.from, edge.to);
             const isActive = edge.from === currentState;
+            const color = EDGE_COLORS[edge.kind];
             return (
               <line
                 key={idx}
@@ -135,68 +169,39 @@ export function StateMachineDiagram({
                 y1={p.y1}
                 x2={p.x2}
                 y2={p.y2}
-                className="transition-colors"
-                style={{
-                  stroke: isActive
-                    ? "rgb(var(--accent))"
-                    : "rgb(var(--fg-subtle) / 0.4)",
-                }}
-                strokeWidth={isActive ? 2 : 1.5}
-                markerEnd={
-                  isActive ? "url(#arrow-active)" : "url(#arrow-muted)"
+                stroke={isActive ? color : EDGE_MUTED}
+                strokeWidth={isActive ? 2.25 : 1.2}
+                strokeOpacity={isActive ? 0.95 : 0.5}
+                strokeDasharray={
+                  edge.event === "orderCancelledByUser" && edge.from === currentState
+                    ? "5 4"
+                    : undefined
                 }
+                markerEnd={isActive ? `url(#arrow-${edge.kind})` : "url(#arrow-muted)"}
               />
             );
           })}
         </g>
 
-        {/* Edge labels */}
-        <g>
-          {EDGES.map((edge, idx) => {
-            const isActive = edge.from === currentState;
-            const pos = edgeLabelPosition(edge.from, edge.to);
-            return (
-              <g key={`label-${idx}`} transform={`translate(${pos.x}, ${pos.y})`}>
-                <rect
-                  x={-46}
-                  y={-8}
-                  width={92}
-                  height={16}
-                  rx={4}
-                  ry={4}
-                  fill="rgb(var(--bg))"
-                  stroke={
-                    isActive
-                      ? "rgb(var(--accent) / 0.5)"
-                      : "rgb(var(--border))"
-                  }
-                  strokeWidth={0.8}
-                />
-                <text
-                  x={0}
-                  y={3}
-                  textAnchor="middle"
-                  className="text-[8px] font-medium"
-                  fill={
-                    isActive
-                      ? "rgb(var(--accent))"
-                      : "rgb(var(--fg-subtle))"
-                  }
-                  style={{ fontFamily: "var(--font-geist-mono), monospace" }}
-                >
-                  {edge.event}
-                </text>
-              </g>
-            );
-          })}
-        </g>
-
-        {/* Nodes */}
         <g>
           {OrderStateValues.map((state) => {
             const pos = NODES[state];
+            const tone = STATE_TONES[state];
             const isCurrent = state === currentState;
             const isReachable = reachableStates.has(state);
+
+            const fill = isCurrent
+              ? tone.fill
+              : isReachable
+                ? tone.fill
+                : "rgb(var(--bg))";
+            const stroke = isCurrent
+              ? tone.stroke
+              : isReachable
+                ? tone.stroke
+                : "rgb(var(--border))";
+            const text = isCurrent || isReachable ? tone.text : "rgb(var(--fg))";
+
             return (
               <g
                 key={state}
@@ -204,17 +209,15 @@ export function StateMachineDiagram({
               >
                 {isCurrent && (
                   <rect
-                    width={NODE_W}
-                    height={NODE_H}
-                    rx={8}
-                    ry={8}
+                    x={-5}
+                    y={-5}
+                    width={NODE_W + 10}
+                    height={NODE_H + 10}
+                    rx={9}
+                    ry={9}
+                    fill={tone.stroke}
+                    fillOpacity={0.2}
                     className="animate-pulse-subtle"
-                    fill="rgb(var(--accent) / 0.2)"
-                    transform="translate(-4, -4)"
-                    style={{
-                      width: NODE_W + 8,
-                      height: NODE_H + 8,
-                    }}
                   />
                 )}
                 <rect
@@ -222,34 +225,19 @@ export function StateMachineDiagram({
                   height={NODE_H}
                   rx={6}
                   ry={6}
-                  className="transition-colors"
-                  style={{
-                    fill: isCurrent
-                      ? "rgb(var(--accent))"
-                      : "rgb(var(--bg))",
-                    stroke: isCurrent
-                      ? "rgb(var(--accent))"
-                      : isReachable
-                        ? "rgb(var(--accent) / 0.6)"
-                        : "rgb(var(--border))",
-                  }}
-                  strokeWidth={isCurrent || isReachable ? 1.75 : 1.25}
+                  fill={fill}
+                  stroke={stroke}
+                  fillOpacity={isCurrent ? 1 : isReachable ? 0.45 : 1}
+                  strokeOpacity={isCurrent ? 1 : isReachable ? 0.65 : 1}
+                  strokeWidth={isCurrent ? 2.25 : isReachable ? 1.6 : 1.2}
                 />
                 <text
                   x={NODE_W / 2}
                   y={NODE_H / 2 + 4}
                   textAnchor="middle"
-                  className="text-[11px] font-medium tracking-tight transition-colors"
-                  fill={
-                    isCurrent
-                      ? "rgb(var(--accent-fg))"
-                      : isReachable
-                        ? "rgb(var(--fg))"
-                        : "rgb(var(--fg-muted))"
-                  }
-                  style={{
-                    fontFamily: "var(--font-geist-sans), sans-serif",
-                  }}
+                  className="text-[11px] font-semibold tracking-tight"
+                  fill={text}
+                  style={{ fontFamily: "var(--font-geist-sans), sans-serif" }}
                 >
                   {state}
                 </text>
@@ -258,20 +246,13 @@ export function StateMachineDiagram({
           })}
         </g>
       </svg>
-      <div className="mt-4 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs text-fg-subtle">
-        <span className="inline-flex items-center gap-1.5">
-          <span className="inline-block size-2 rounded-full bg-accent" />
-          Current
-        </span>
-        <span className="inline-flex items-center gap-1.5">
-          <span className="inline-block size-2 rounded-full ring-1 ring-accent/60 bg-bg" />
-          Reachable next
-        </span>
-        <span className="text-center">
-          Universal cancel: any non-terminal state →{" "}
-          <code className="font-mono text-[10px]">orderCancelledByUser</code> →
+
+      <div className="mt-4 text-center">
+        <p className="text-xs text-fg-subtle">
+          Universal cancel: any non-terminal state -{">"}{" "}
+          <code className="font-mono text-[10px]">orderCancelledByUser</code> -{">"}
           Cancelled
-        </span>
+        </p>
       </div>
     </div>
   );

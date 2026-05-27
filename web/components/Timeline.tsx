@@ -1,8 +1,35 @@
+import { useState } from "react";
 import type { OrderEventLog } from "@/lib/types";
 import { StateBadge } from "./StateBadge";
 import { RelativeTime } from "./RelativeTime";
 
+const TECHNICAL_METADATA_KEYS = new Set([
+  "source",
+  "event",
+  "from_state",
+  "order_version",
+  "submitted_at",
+  "client_tz",
+]);
+
+function splitMetadata(metadata: Record<string, unknown>) {
+  const business: Record<string, unknown> = {};
+  const technical: Record<string, unknown> = {};
+
+  for (const [key, value] of Object.entries(metadata)) {
+    if (TECHNICAL_METADATA_KEYS.has(key)) {
+      technical[key] = value;
+    } else {
+      business[key] = value;
+    }
+  }
+
+  return { business, technical };
+}
+
 export function Timeline({ events }: { events: OrderEventLog[] }) {
+  const [showTechnical, setShowTechnical] = useState(false);
+
   if (events.length === 0) {
     return (
       <div className="rounded-xl border border-dashed border-border bg-bg-subtle/30 px-6 py-12 text-center">
@@ -36,11 +63,41 @@ export function Timeline({ events }: { events: OrderEventLog[] }) {
                 <span className="text-fg-subtle">→</span>
                 <StateBadge state={event.to_state} />
               </div>
-              {Object.keys(event.metadata).length > 0 && (
-                <pre className="mt-2 overflow-x-auto rounded-md bg-bg-muted/50 px-2 py-1.5 font-mono text-xs text-fg-muted">
-                  {JSON.stringify(event.metadata, null, 2)}
-                </pre>
-              )}
+              {(() => {
+                const { business, technical } = splitMetadata(event.metadata);
+                const hasBusiness = Object.keys(business).length > 0;
+                const hasTechnical = Object.keys(technical).length > 0;
+
+                if (!hasBusiness && !hasTechnical) return null;
+
+                return (
+                  <div className="mt-2 space-y-2">
+                    {hasBusiness && (
+                      <pre className="overflow-x-auto rounded-md bg-bg-muted/50 px-2 py-1.5 font-mono text-xs text-fg-muted">
+                        {JSON.stringify(business, null, 2)}
+                      </pre>
+                    )}
+                    {hasTechnical && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => setShowTechnical((v) => !v)}
+                          className="text-xs text-fg-subtle underline underline-offset-2 transition hover:text-fg"
+                        >
+                          {showTechnical
+                            ? "Hide technical details"
+                            : "Show technical details"}
+                        </button>
+                        {showTechnical && (
+                          <pre className="overflow-x-auto rounded-md bg-bg-muted/40 px-2 py-1.5 font-mono text-xs text-fg-subtle">
+                            {JSON.stringify(technical, null, 2)}
+                          </pre>
+                        )}
+                      </>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
             <time className="shrink-0 text-xs text-fg-subtle">
               <RelativeTime iso={event.occurred_at} />

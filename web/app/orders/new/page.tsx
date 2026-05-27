@@ -68,7 +68,7 @@ export default function NewOrderPage() {
             value={productIds}
             onChange={(e) => setProductIds(e.target.value)}
             placeholder="sku-1, sku-2"
-            className="mt-1.5 block w-full rounded-md border-0 bg-bg px-3 py-2 text-sm shadow-sm ring-1 ring-inset ring-border focus:ring-2 focus:ring-inset focus:ring-accent"
+            className="mt-1.5 block w-full rounded-md border-0 bg-bg px-3 py-2 text-sm text-fg caret-fg shadow-sm ring-1 ring-inset ring-border focus:ring-2 focus:ring-inset focus:ring-accent"
           />
           <p className="mt-1 text-xs text-fg-subtle">
             Comma-separated list of SKUs.
@@ -91,7 +91,7 @@ export default function NewOrderPage() {
               required
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
-              className="block w-full rounded-md border-0 bg-bg pl-7 pr-3 py-2 text-sm tabular-nums shadow-sm ring-1 ring-inset ring-border focus:ring-2 focus:ring-inset focus:ring-accent"
+              className="block w-full rounded-md border-0 bg-bg pl-7 pr-3 py-2 text-sm text-fg caret-fg tabular-nums shadow-sm ring-1 ring-inset ring-border focus:ring-2 focus:ring-inset focus:ring-accent"
             />
           </div>
         </div>
