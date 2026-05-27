@@ -15,7 +15,11 @@ from app.domain.exceptions import ConcurrencyError, InvalidTransitionError, Orde
 from app.handlers import payment_failed_handler  # noqa: F401  -- auto-register
 from app.repositories.idempotency_store import InMemoryIdempotencyStore
 from app.repositories.in_memory import InMemoryOrderRepository
-from app.repositories.support_ticket_repository import InMemorySupportTicketRepository
+from app.repositories.support_ticket_repository import (
+    InMemorySupportTicketRepository,
+    SupportTicket,
+    SupportTicketRepository,
+)
 from app.services.order_service import OrderService
 
 
@@ -188,6 +192,30 @@ async def test_service_dispatches_handler_after_save() -> None:
     saved = await tickets.list_for_order(order.id)
     assert len(saved) == 1
     assert saved[0].metadata == {"amount": 2500.0}
+
+
+class _FailingSupportTicketRepository(SupportTicketRepository):
+    async def save(self, ticket: SupportTicket) -> None:
+        raise RuntimeError("ticket backend unavailable")
+
+    async def list_for_order(self, order_id):  # type: ignore[no-untyped-def]
+        return []
+
+
+async def test_handler_failure_does_not_break_state_transition() -> None:
+    orders = InMemoryOrderRepository()
+    service = OrderService(
+        order_repository=orders,
+        support_ticket_repository=_FailingSupportTicketRepository(),
+        idempotency_store=InMemoryIdempotencyStore(),
+    )
+
+    order = await service.create_order(product_ids=["sku-1"], amount=2500.0)
+    updated = await service.process_event(order.id, OrderEvent.PAYMENT_FAILED)
+
+    assert updated.state == OrderState.CANCELLED
+    assert updated.version == 1
+    assert len(updated.events) == 1
 
 
 # ---------------------------------------------------------------------------
