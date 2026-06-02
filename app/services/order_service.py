@@ -22,7 +22,7 @@ from app.domain.entities import Order, OrderEventLog
 from app.domain.enums import OrderEvent
 from app.domain.exceptions import ConcurrencyError
 from app.domain.state_machine import transition
-from app.handlers.registry import HandlerContext, dispatch
+from app.handlers import HandlerContext, dispatch
 from app.observability import MetricUnit, logger, metrics
 from app.repositories.base import OrderRepository
 from app.repositories.idempotency_store import IdempotencyStore

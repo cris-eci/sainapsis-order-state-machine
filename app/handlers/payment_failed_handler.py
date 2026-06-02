@@ -9,15 +9,13 @@ from __future__ import annotations
 from typing import Any
 
 from app.domain.entities import Order
-from app.domain.enums import OrderEvent
-from app.handlers.registry import HandlerContext, on
+from app.handlers.registry import HandlerContext
 from app.observability import MetricUnit, logger, metrics
 from app.repositories.support_ticket_repository import SupportTicket
 
 HIGH_VALUE_THRESHOLD = 1000.0
 
 
-@on(OrderEvent.PAYMENT_FAILED)
 async def create_support_ticket_for_high_value_failure(
     order: Order,
     metadata: dict[str, Any],

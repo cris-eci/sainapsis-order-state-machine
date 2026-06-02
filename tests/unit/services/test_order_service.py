@@ -12,7 +12,6 @@ import pytest
 
 from app.domain.enums import OrderEvent, OrderState
 from app.domain.exceptions import ConcurrencyError, InvalidTransitionError, OrderNotFoundError
-from app.handlers import payment_failed_handler  # noqa: F401  -- auto-register
 from app.repositories.idempotency_store import InMemoryIdempotencyStore
 from app.repositories.in_memory import InMemoryOrderRepository
 from app.repositories.support_ticket_repository import (

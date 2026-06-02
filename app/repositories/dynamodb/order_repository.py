@@ -47,36 +47,35 @@ class DynamoDBOrderRepository(OrderRepository):
         return order_from_item(item)
 
     async def save(self, order: Order) -> None:
+        """Insert a new order, or update an existing one under optimistic lock.
+
+        ``version == 0`` means the order has never been persisted, so the row
+        must not exist yet. Any other version is an update: the stored row's
+        version must be exactly one behind the one being written — that is the
+        optimistic-lock check. A mismatch means a concurrent writer won the
+        race, and we surface it as ``ConcurrencyError``.
+        """
         item = order_to_item(order)
         try:
             async with self._table_resource() as ddb:
                 table = await ddb.Table(self._table_name)
-                if order.version == 1 and not order.events:
-                    # First save of a brand-new order: must not yet exist.
-                    await table.put_item(
-                        Item=item,
-                        ConditionExpression="attribute_not_exists(id)",
-                    )
-                elif order.version == 0:
-                    # Order created via create_order() — version is 0.
+                if order.version == 0:
                     await table.put_item(
                         Item=item,
                         ConditionExpression="attribute_not_exists(id)",
                     )
                 else:
-                    # Update path: the stored version must be exactly one less.
-                    expected_version = order.version - 1
                     await table.put_item(
                         Item=item,
                         ConditionExpression="version = :expected",
-                        ExpressionAttributeValues={":expected": expected_version},
+                        ExpressionAttributeValues={":expected": order.version - 1},
                     )
         except ClientError as exc:
             if exc.response["Error"]["Code"] == "ConditionalCheckFailedException":
                 raise ConcurrencyError(
                     order_id=order.id,
                     expected_version=order.version - 1,
-                    actual_version=-1,  # we don't know the actual without a re-read
+                    actual_version=-1,  # unknown without a re-read
                 ) from exc
             raise
 

@@ -16,7 +16,6 @@ from typing import Annotated
 
 from fastapi import Depends
 
-from app.handlers import payment_failed_handler  # noqa: F401  -- triggers registration
 from app.repositories.base import OrderRepository
 from app.repositories.idempotency_store import (
     IdempotencyStore,
