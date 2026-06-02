@@ -64,7 +64,7 @@ data-driven rule is just another handler wired into `EVENT_HANDLERS`.
 | Defensive evaluation | missing field → `False`; unknown action → log + skip | A malformed or partial rule never breaks a state transition (side effects are already isolated in the service). |
 | Wired additively | `EVENT_HANDLERS[DELIVERY_ISSUE]` | The legacy payment handler is untouched; the engine runs alongside it. Migrating the payment rule into a table row is trivial future work. |
 
-## Is it "a system"? Governance posture (honest status)
+## Is it "a system"? Governance posture
 
 When rules stop being hard-coded and become editable, a set of *system*
 concerns appear. Here is exactly where each stands:
@@ -90,8 +90,7 @@ concerns appear. Here is exactly where each stands:
 > verified identity bound to each change, non-repudiation is impossible by
 > definition, and RBAC on rule edits cannot exist either.
 
-This is a deliberate scope boundary for a backend assessment, documented
-rather than hidden. What non-repudiation would require, and where it plugs
+This is a deliberate scope boundary for the backend assessment. What non-repudiation would require, and where it plugs
 into this architecture:
 
 1. **Authentication at the edge** - a JWT/OIDC authorizer (e.g. Amazon
@@ -108,6 +107,89 @@ into this architecture:
 Until that exists, the honest claim is: the system has **traceability of
 rule *execution*** (the `rule_matched` logs) but **no traceability or
 non-repudiation of rule *authorship***.
+
+## Planned: Rules CRUD API (how rules get created/edited)
+
+Today rules enter the table through `DEFAULT_RULES` + `scripts/seed_rules.py`
+(a trusted, code-reviewed path). The next increment turns rules into a
+managed REST resource so they can be created and edited at runtime — the
+concrete meaning of *"it's a system"*. The design mirrors the existing
+orders router (`app/api/routers/orders.py`) layer-for-layer, so there is no
+new architecture, only a new resource.
+
+### Endpoints
+
+| Method | Path | Description |
+|---|---|---|
+| `POST` | `/rules` | Create a rule. The body is schema-validated before it is persisted. |
+| `GET` | `/rules` | List rules, optionally filtered by `?trigger_event=`. |
+| `GET` | `/rules/{id}` | Fetch one rule. |
+| `PUT` | `/rules/{id}` | Replace a rule (creates a new version — see audit). |
+| `DELETE` | `/rules/{id}` | Remove a rule. |
+| `POST` | `/rules/{id}/evaluate` | **Dry-run**: evaluate the rule against a sample order/metadata and return which actions *would* run, without executing them. Backs the "safe rollout" story. |
+
+### Validation at the edge (the real engineering)
+
+The value is not the form fields — it is rejecting a bad rule *before* it can
+reach the engine. A Pydantic schema validates the rule on input and returns
+`422` on any violation:
+
+- `trigger_event` must be a valid `OrderEvent`.
+- every leaf `op` must exist in `OPERATORS`; every `action` in `ACTIONS`.
+- the `when` tree must be well-formed — a recursive model where each node is
+  exactly one of `all` / `any` / a leaf `{field, op, value}`.
+
+```python
+# Sketch — recursive condition model rejects malformed trees on input.
+class Leaf(BaseModel):
+    field: str
+    op: Literal["eq", "ne", "gt", "gte", "lt", "lte", "in"]
+    value: Any
+
+class All(BaseModel):
+    all: list["Condition"]
+
+class Any_(BaseModel):
+    any: list["Condition"]
+
+Condition = Leaf | All | Any_
+```
+
+### Layering / repository
+
+The repository already has `list_for_event` and `save`; the CRUD API adds
+`get`, `list_all`, and `delete` to the `RuleRepository` port (and both
+implementations). A `RuleService` orchestrates validation + persistence, and
+`get_rule_repository` joins `deps.py` next to the existing providers. Swagger
+(`/docs`) then *is* the management UI for free — no front-end required.
+
+## Scalability
+
+> Requirement: *"the solution must be scalable into the future."* Scalability
+> here is addressed on four axes — compute, data, correctness-under-load, and
+> extensibility — plus the honest limits.
+
+| Axis | How it scales | Mechanism |
+|---|---|---|
+| **Compute** | Horizontally, automatically, to zero | Stateless service on Lambda: each request is an isolated invocation; API Gateway + Lambda concurrency scale with traffic, no servers to size. |
+| **Data / throughput** | On-demand, no capacity planning | DynamoDB `PAY_PER_REQUEST`; primary access is O(1) key lookup by `id`; rule lookups use a **GSI query on `trigger_event`**, never a table scan. |
+| **Correctness under load** | Many concurrent writers, no global lock | Optimistic concurrency (`version` + conditional writes) + bounded retry; idempotency keys make client retries safe under bursts. |
+| **Extensibility** | Add behavior without touching the core | New rules = new rows (no deploy). New operators/actions = one entry in `OPERATORS` / `ACTIONS`. New side effects = a handler wired into the `dispatch` seam. New storage = a new repository impl behind the port. |
+
+**Rule-engine specific:** the engine only loads and evaluates the rules for
+the event that just occurred (GSI-scoped), and `all`/`any` short-circuit — so
+adding rules for *other* events costs a given request nothing.
+
+**Honest limits and next optimizations:**
+
+- The engine issues **one DynamoDB query per processed event** to load rules.
+  Rules change rarely, so the obvious scaling win is a **per-container cache
+  with a short TTL** (or a config push), cutting that read to near-zero on hot
+  paths. Not built yet — deliberately, to keep the first version simple.
+- GSI reads are **eventually consistent**: a rule written seconds ago may lag
+  on read. Acceptable for business rules; called out rather than hidden.
+- Container-image Lambdas have **cold-start** latency; provisioned concurrency
+  is the lever if p99 latency becomes a requirement.
 
 ## Summary
 
