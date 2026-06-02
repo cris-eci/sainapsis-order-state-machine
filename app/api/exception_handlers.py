@@ -1,4 +1,4 @@
-"""Global exception handlers — translate domain errors to HTTP responses."""
+"""Global exception handlers - translate domain errors to HTTP responses."""
 
 from __future__ import annotations
 

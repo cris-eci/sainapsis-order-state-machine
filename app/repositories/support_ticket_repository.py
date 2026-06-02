@@ -1,4 +1,4 @@
-"""SupportTicketRepository — port for downstream ticket-system integration.
+"""SupportTicketRepository - port for downstream ticket-system integration.
 Defined as an ABC so handlers depend on the abstraction, not on the
 in-memory implementation. In production this would back onto Zendesk,
 Jira, ServiceNow, etc.

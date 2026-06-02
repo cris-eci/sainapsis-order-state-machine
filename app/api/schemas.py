@@ -1,4 +1,4 @@
-"""Pydantic schemas — the API's public contract.
+"""Pydantic schemas - the API's public contract.
 
 These are intentionally separate from the domain dataclasses. Schemas
 shape requests/responses and can evolve independently of the internal

@@ -1,7 +1,7 @@
 """Tests for handler dispatch.
 
 Dispatch takes an explicit handlers map, so these tests never touch global
-state — each one passes the exact wiring it wants to exercise.
+state - each one passes the exact wiring it wants to exercise.
 """
 
 from __future__ import annotations

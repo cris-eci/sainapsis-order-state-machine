@@ -1,9 +1,9 @@
-"""Handler wiring and dispatch — the composition root for event side effects.
+"""Handler wiring and dispatch - the composition root for event side effects.
 
 Event handlers are plain async functions. ``EVENT_HANDLERS`` maps each event
 to the handlers that run after an order is persisted in its new state. It is
 deliberately a plain dict wired in one place: adding a business rule means
-writing a handler and adding it here — no decorators, no global registry, no
+writing a handler and adding it here - no decorators, no global registry, no
 import-time magic.
 """
 
@@ -17,9 +17,11 @@ from app.handlers.payment_failed_handler import (
     create_support_ticket_for_high_value_failure,
 )
 from app.handlers.registry import Handler, HandlerContext
+from app.handlers.rule_engine_handler import rule_engine_handler
 
 EVENT_HANDLERS: dict[OrderEvent, list[Handler]] = {
     OrderEvent.PAYMENT_FAILED: [create_support_ticket_for_high_value_failure],
+    OrderEvent.DELIVERY_ISSUE: [rule_engine_handler],
 }
 
 
@@ -33,7 +35,7 @@ async def dispatch(
     """Run every handler wired to ``event``, in declaration order.
 
     ``handlers`` defaults to the production wiring; tests pass their own map
-    to stay fully isolated from it — no global state to reset.
+    to stay fully isolated from it - no global state to reset.
     """
     for handler in handlers.get(event, ()):
         await handler(order, metadata, context)

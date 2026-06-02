@@ -33,5 +33,5 @@ _mangum_handler = Mangum(app, lifespan="off")
 @tracer.capture_lambda_handler
 @metrics.log_metrics(capture_cold_start_metric=True)
 def handler(event: dict[str, Any], context: LambdaContext) -> dict[str, Any]:
-    """Lambda handler — delegates to FastAPI via Mangum."""
+    """Lambda handler - delegates to FastAPI via Mangum."""
     return _mangum_handler(event, context)  # type: ignore[arg-type]

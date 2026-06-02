@@ -1,4 +1,4 @@
-"""IdempotencyStore — keyed cache of completed process_event results.
+"""IdempotencyStore - keyed cache of completed process_event results.
 
 A store entry maps an idempotency key to a snapshot of the order at
 the moment the original request completed. Subsequent calls with the

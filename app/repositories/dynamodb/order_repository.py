@@ -1,6 +1,6 @@
 """DynamoDB implementation of OrderRepository.
 
-Uses conditional writes to enforce optimistic locking — the Order entity
+Uses conditional writes to enforce optimistic locking - the Order entity
 already carries a ``version`` field; we instruct DynamoDB to accept the
 write only if the stored version matches the expected one. If the
 condition fails, we raise ``ConcurrencyError`` which the service layer
@@ -51,7 +51,7 @@ class DynamoDBOrderRepository(OrderRepository):
 
         ``version == 0`` means the order has never been persisted, so the row
         must not exist yet. Any other version is an update: the stored row's
-        version must be exactly one behind the one being written — that is the
+        version must be exactly one behind the one being written - that is the
         optimistic-lock check. A mismatch means a concurrent writer won the
         race, and we surface it as ``ConcurrencyError``.
         """

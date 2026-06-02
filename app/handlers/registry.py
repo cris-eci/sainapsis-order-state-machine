@@ -19,10 +19,11 @@ class HandlerContext:
     """Dependencies passed to handlers at dispatch time.
 
     Adding a new collaborator (email client, metrics emitter, etc.)
-    means extending this dataclass — handlers pull what they need.
+    means extending this dataclass - handlers pull what they need.
     """
 
     support_tickets: Any  # SupportTicketRepository; Any avoids an import cycle
+    rules: Any = None  # RuleRepository; None disables the rule engine
 
 
 Handler = Callable[[Order, dict[str, Any], HandlerContext], Awaitable[None]]

@@ -140,7 +140,7 @@ def test_idempotency_key_returns_cached_result(client: TestClient) -> None:
     assert first.status_code == 200
     assert second.status_code == 200
     assert first.json()["version"] == 1
-    assert second.json()["version"] == 1  # not 2 — cached
+    assert second.json()["version"] == 1  # not 2 - cached
 
 
 def test_idempotency_handler_runs_only_once(client: TestClient) -> None:

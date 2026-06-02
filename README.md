@@ -171,3 +171,4 @@ Terraform creates:
 - [AWS Deployment Evidence](docs/03-AWS_DEPLOYMENT.md)
 - [Frontend](docs/04-FRONTEND.md)
 - [Testing](docs/05-TESTING.md)
+- [Rule Engine - Decisions & Governance](docs/06-RULE_ENGINE.md)

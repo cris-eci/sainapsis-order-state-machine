@@ -19,7 +19,7 @@ from app.services.order_service import OrderService
 def client() -> Iterator[TestClient]:
     """A TestClient backed by fresh in-memory repositories.
 
-    Each test gets isolated storage — overriding the dependency means
+    Each test gets isolated storage - overriding the dependency means
     we never touch the module-level singletons used in production.
     """
     fresh_service = OrderService(

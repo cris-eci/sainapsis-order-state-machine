@@ -88,7 +88,7 @@
 
               if (result.kind === "ambiguous") {
                 setLookupError(
-                  `${result.count} orders match that prefix — type more characters.`,
+                  `${result.count} orders match that prefix - type more characters.`,
                 );
                 return;
               }

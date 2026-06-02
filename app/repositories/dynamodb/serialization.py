@@ -19,6 +19,7 @@ from uuid import UUID
 
 from app.domain.entities import Order, OrderEventLog
 from app.domain.enums import OrderEvent, OrderState
+from app.domain.rules import BusinessRule
 from app.repositories.support_ticket_repository import SupportTicket
 
 
@@ -119,4 +120,30 @@ def ticket_from_item(item: dict[str, Any]) -> SupportTicket:
         reason=item["reason"],
         metadata=dict(_from_dynamodb_value(item.get("metadata") or {})),
         created_at=datetime.fromisoformat(item["created_at"]),
+    )
+
+
+def rule_to_item(rule: BusinessRule) -> dict[str, Any]:
+    """Serialize a ``BusinessRule`` into a DynamoDB item.
+
+    The ``when`` tree and ``then`` actions are nested maps/lists; numbers
+    inside them are converted to Decimal so DynamoDB accepts them.
+    """
+    return {
+        "id": rule.id,
+        "name": rule.name,
+        "trigger_event": rule.trigger_event.value,
+        "when": _to_dynamodb_value(rule.when),
+        "then": _to_dynamodb_value(rule.then),
+    }
+
+
+def rule_from_item(item: dict[str, Any]) -> BusinessRule:
+    """Reconstruct a ``BusinessRule`` from a DynamoDB item."""
+    return BusinessRule(
+        id=item["id"],
+        name=item["name"],
+        trigger_event=OrderEvent(item["trigger_event"]),
+        when=dict(_from_dynamodb_value(item["when"])),
+        then=list(_from_dynamodb_value(item["then"])),
     )

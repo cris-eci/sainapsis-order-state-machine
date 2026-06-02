@@ -1,4 +1,4 @@
-"""rule_engine.py — prototype of a data-driven business-rule engine.
+"""rule_engine.py - prototype of a data-driven business-rule engine.
 
 Standalone on purpose: it does not touch the order service, DynamoDB, or
 the handler dispatch. It shows the *core* of a dynamic rule engine so the
@@ -97,7 +97,7 @@ def apply_rules(
 
 
 # --------------------------------------------------------------------------
-# 4. Example rules — this is the DATA that would live in DynamoDB.
+# 4. Example rules - this is the DATA that would live in DynamoDB.
 # --------------------------------------------------------------------------
 
 RULES: list[dict[str, Any]] = [
@@ -131,7 +131,7 @@ def _demo() -> None:
     print("fees:   ", effects.fees)
     assert effects.tickets == [{"order_id": "order-123", "priority": "high"}]
     assert effects.fees == [{"kind": "manual_review", "amount": 25}]
-    print("OK — rule matched and produced the expected effects.")
+    print("OK - rule matched and produced the expected effects.")
 
 
 if __name__ == "__main__":

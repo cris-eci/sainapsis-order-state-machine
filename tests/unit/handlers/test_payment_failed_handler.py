@@ -40,7 +40,7 @@ async def test_creates_ticket_when_amount_above_threshold(
 async def test_no_ticket_when_amount_at_threshold(
     context: HandlerContext, tickets: InMemorySupportTicketRepository
 ) -> None:
-    """Spec says 'greater than $1000' — strict inequality, $1000 exact does NOT trigger."""
+    """Spec says 'greater than $1000' - strict inequality, $1000 exact does NOT trigger."""
     order = Order.create(product_ids=["sku-1"], amount=1000.0)
 
     await create_support_ticket_for_high_value_failure(order, {}, context)

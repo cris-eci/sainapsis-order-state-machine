@@ -2,7 +2,7 @@
 
 Items written to this table carry an ``expires_at`` epoch-seconds
 attribute. DynamoDB's TTL feature deletes them automatically within
-48 hours of expiry — no cron job needed. The default TTL here is 24h,
+48 hours of expiry - no cron job needed. The default TTL here is 24h,
 matching Stripe's convention.
 """
 

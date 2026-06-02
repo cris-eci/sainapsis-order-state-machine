@@ -22,18 +22,22 @@ from app.repositories.idempotency_store import (
     InMemoryIdempotencyStore,
 )
 from app.repositories.in_memory import InMemoryOrderRepository
+from app.repositories.rule_repository import InMemoryRuleRepository, RuleRepository
 from app.repositories.support_ticket_repository import (
     InMemorySupportTicketRepository,
     SupportTicketRepository,
 )
 from app.services.order_service import OrderService
 
+Repositories = tuple[OrderRepository, SupportTicketRepository, IdempotencyStore, RuleRepository]
 
-def _build_repositories() -> tuple[OrderRepository, SupportTicketRepository, IdempotencyStore]:
+
+def _build_repositories() -> Repositories:
     backend = os.getenv("STORAGE_BACKEND", "memory").lower()
     if backend == "dynamodb":
         from app.repositories.dynamodb.idempotency_store import DynamoDBIdempotencyStore
         from app.repositories.dynamodb.order_repository import DynamoDBOrderRepository
+        from app.repositories.dynamodb.rule_repository import DynamoDBRuleRepository
         from app.repositories.dynamodb.support_ticket_repository import (
             DynamoDBSupportTicketRepository,
         )
@@ -52,6 +56,10 @@ def _build_repositories() -> tuple[OrderRepository, SupportTicketRepository, Ide
                 table_name=os.environ["DYNAMODB_IDEMPOTENCY_TABLE"],
                 endpoint_url=endpoint_url,
             ),
+            DynamoDBRuleRepository(
+                table_name=os.environ["DYNAMODB_RULES_TABLE"],
+                endpoint_url=endpoint_url,
+            ),
         )
 
     if backend != "memory":
@@ -61,14 +69,21 @@ def _build_repositories() -> tuple[OrderRepository, SupportTicketRepository, Ide
         InMemoryOrderRepository(),
         InMemorySupportTicketRepository(),
         InMemoryIdempotencyStore(),
+        InMemoryRuleRepository(),
     )
 
 
-_order_repository, _support_ticket_repository, _idempotency_store = _build_repositories()
+(
+    _order_repository,
+    _support_ticket_repository,
+    _idempotency_store,
+    _rule_repository,
+) = _build_repositories()
 _order_service = OrderService(
     order_repository=_order_repository,
     support_ticket_repository=_support_ticket_repository,
     idempotency_store=_idempotency_store,
+    rule_repository=_rule_repository,
 )
 
 

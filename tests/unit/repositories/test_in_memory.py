@@ -18,7 +18,7 @@ from app.repositories.in_memory import InMemoryOrderRepository
 
 @pytest.fixture
 def repo() -> InMemoryOrderRepository:
-    """Fresh repository per test — no state leaks between tests."""
+    """Fresh repository per test - no state leaks between tests."""
     return InMemoryOrderRepository()
 
 
@@ -127,7 +127,7 @@ async def test_save_stale_order_raises_concurrency_error(
     # Caller B tries to save with the old version.
     caller_b.state = OrderState.ON_HOLD
     caller_b.version += 1  # also bumps to 1, but storage is already at 1.
-    # Storage is now at version 1; caller_b has version 1 too — should be rejected.
+    # Storage is now at version 1; caller_b has version 1 too - should be rejected.
     with pytest.raises(ConcurrencyError) as exc_info:
         # To trigger: set caller_b.version BELOW storage by not bumping.
         caller_b.version = 0

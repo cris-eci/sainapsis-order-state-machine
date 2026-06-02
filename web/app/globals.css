@@ -1,6 +1,6 @@
 @import "tailwindcss";
 
-/* Design tokens — light theme defaults, overridden by prefers-color-scheme below.
+/* Design tokens - light theme defaults, overridden by prefers-color-scheme below.
    Using CSS custom properties so dark mode is a single :root override. */
 
 :root {

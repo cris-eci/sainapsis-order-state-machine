@@ -1,4 +1,4 @@
-"""Order service — orchestration layer.
+"""Order service - orchestration layer.
 
 Coordinates the domain state machine, the repository, the handler
 registry, and the idempotency cache. Concurrency is handled at the
@@ -7,7 +7,7 @@ storage level: the repository's optimistic-lock check (via the order's
 ``ConcurrencyError``; the service retries the operation a bounded
 number of times before propagating the error.
 
-Emits structured logs and CloudWatch metrics via Powertools — see
+Emits structured logs and CloudWatch metrics via Powertools - see
 ``app.observability`` for the shared clients.
 """
 
@@ -26,6 +26,7 @@ from app.handlers import HandlerContext, dispatch
 from app.observability import MetricUnit, logger, metrics
 from app.repositories.base import OrderRepository
 from app.repositories.idempotency_store import IdempotencyStore
+from app.repositories.rule_repository import RuleRepository
 from app.repositories.support_ticket_repository import SupportTicketRepository
 
 
@@ -39,10 +40,14 @@ class OrderService:
         idempotency_store: IdempotencyStore,
         max_concurrency_retries: int = 5,
         retry_base_delay_seconds: float = 0.01,
+        rule_repository: RuleRepository | None = None,
     ) -> None:
         self._orders = order_repository
         self._idempotency = idempotency_store
-        self._handler_context = HandlerContext(support_tickets=support_ticket_repository)
+        self._handler_context = HandlerContext(
+            support_tickets=support_ticket_repository,
+            rules=rule_repository,
+        )
         self._max_concurrency_retries = max_concurrency_retries
         self._retry_base_delay = retry_base_delay_seconds
 

@@ -1,6 +1,6 @@
 """In-memory implementations of the repository interfaces.
 Backed by a process-local dict. Suitable for development, tests, and the
-MVP described in the spec. Not safe across processes — production would
+MVP described in the spec. Not safe across processes - production would
 swap this for a database-backed impl behind the same interface.
 """
 

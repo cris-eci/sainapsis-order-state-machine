@@ -9,5 +9,5 @@ router = APIRouter(tags=["health"])
 
 @router.get("/health")
 async def health() -> dict[str, str]:
-    """Liveness probe — returns 200 if the process is up."""
+    """Liveness probe - returns 200 if the process is up."""
     return {"status": "ok"}

@@ -9,7 +9,7 @@ locals {
 }
 
 # ---------------------------------------------------------------------------
-# ECR — container registry for the Lambda image
+# ECR - container registry for the Lambda image
 # ---------------------------------------------------------------------------
 
 resource "aws_ecr_repository" "lambda" {
@@ -23,7 +23,7 @@ resource "aws_ecr_repository" "lambda" {
 }
 
 # ---------------------------------------------------------------------------
-# DynamoDB — three tables, all PAY_PER_REQUEST
+# DynamoDB - three tables, all PAY_PER_REQUEST
 # ---------------------------------------------------------------------------
 
 resource "aws_dynamodb_table" "orders" {
@@ -75,10 +75,32 @@ resource "aws_dynamodb_table" "idempotency" {
   }
 }
 
+resource "aws_dynamodb_table" "rules" {
+  name         = "${var.project}-rules"
+  billing_mode = "PAY_PER_REQUEST"
+  hash_key     = "id"
+
+  attribute {
+    name = "id"
+    type = "S"
+  }
+
+  attribute {
+    name = "trigger_event"
+    type = "S"
+  }
+
+  global_secondary_index {
+    name            = "trigger_event-index"
+    hash_key        = "trigger_event"
+    projection_type = "ALL"
+  }
+}
+
 # ---------------------------------------------------------------------------
-# IAM — execution role for the Lambda function.
+# IAM - execution role for the Lambda function.
 #
-# DEPLOYMENT NOTE — AWS Academy constraint:
+# DEPLOYMENT NOTE - AWS Academy constraint:
 #
 # AWS Academy's "voclabs" assumed-role does NOT have `iam:CreateRole`
 # permission, so we cannot create a custom least-privilege role for the
@@ -140,13 +162,15 @@ resource "aws_dynamodb_table" "idempotency" {
 #         aws_dynamodb_table.tickets.arn,
 #         "${aws_dynamodb_table.tickets.arn}/index/*",
 #         aws_dynamodb_table.idempotency.arn,
+#         aws_dynamodb_table.rules.arn,
+#         "${aws_dynamodb_table.rules.arn}/index/*",
 #       ]
 #     }]
 #   })
 # }
 
 # ---------------------------------------------------------------------------
-# CloudWatch — log group with retention
+# CloudWatch - log group with retention
 # ---------------------------------------------------------------------------
 
 resource "aws_cloudwatch_log_group" "lambda" {
@@ -155,7 +179,7 @@ resource "aws_cloudwatch_log_group" "lambda" {
 }
 
 # ---------------------------------------------------------------------------
-# Lambda — container-based function
+# Lambda - container-based function
 # ---------------------------------------------------------------------------
 
 resource "aws_lambda_function" "api" {
@@ -173,6 +197,7 @@ resource "aws_lambda_function" "api" {
       DYNAMODB_ORDERS_TABLE        = aws_dynamodb_table.orders.name
       DYNAMODB_TICKETS_TABLE       = aws_dynamodb_table.tickets.name
       DYNAMODB_IDEMPOTENCY_TABLE   = aws_dynamodb_table.idempotency.name
+      DYNAMODB_RULES_TABLE         = aws_dynamodb_table.rules.name
       POWERTOOLS_SERVICE_NAME      = var.project
       POWERTOOLS_METRICS_NAMESPACE = "SainapsisOrders"
       POWERTOOLS_LOG_LEVEL         = "INFO"

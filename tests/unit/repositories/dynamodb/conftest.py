@@ -24,7 +24,9 @@ from moto.server import ThreadedMotoServer
 ORDERS_TABLE = "test-orders"
 TICKETS_TABLE = "test-tickets"
 IDEMPOTENCY_TABLE = "test-idempotency"
+RULES_TABLE = "test-rules"
 ORDER_ID_INDEX = "order_id-index"
+TRIGGER_EVENT_INDEX = "trigger_event-index"
 
 _MOTO_PORT = 5099
 
@@ -49,7 +51,7 @@ def aws_endpoint(_moto_server: str) -> Iterator[str]:
         aws_secret_access_key="testing",
     )
 
-    for table_name in (ORDERS_TABLE, TICKETS_TABLE, IDEMPOTENCY_TABLE):
+    for table_name in (ORDERS_TABLE, TICKETS_TABLE, IDEMPOTENCY_TABLE, RULES_TABLE):
         with contextlib.suppress(client.exceptions.ResourceNotFoundException):
             client.delete_table(TableName=table_name)
 
@@ -79,6 +81,22 @@ def aws_endpoint(_moto_server: str) -> Iterator[str]:
         TableName=IDEMPOTENCY_TABLE,
         KeySchema=[{"AttributeName": "key", "KeyType": "HASH"}],
         AttributeDefinitions=[{"AttributeName": "key", "AttributeType": "S"}],
+        BillingMode="PAY_PER_REQUEST",
+    )
+    client.create_table(
+        TableName=RULES_TABLE,
+        KeySchema=[{"AttributeName": "id", "KeyType": "HASH"}],
+        AttributeDefinitions=[
+            {"AttributeName": "id", "AttributeType": "S"},
+            {"AttributeName": "trigger_event", "AttributeType": "S"},
+        ],
+        GlobalSecondaryIndexes=[
+            {
+                "IndexName": TRIGGER_EVENT_INDEX,
+                "KeySchema": [{"AttributeName": "trigger_event", "KeyType": "HASH"}],
+                "Projection": {"ProjectionType": "ALL"},
+            }
+        ],
         BillingMode="PAY_PER_REQUEST",
     )
 

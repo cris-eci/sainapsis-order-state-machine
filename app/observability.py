@@ -5,7 +5,7 @@ of instantiating their own clients. This keeps the service name and
 namespace consistent and means a single place to change observability
 configuration.
 
-Powertools is import-safe outside AWS — it logs to stderr and metrics
+Powertools is import-safe outside AWS - it logs to stderr and metrics
 are no-ops, so the same code runs in tests and in Lambda without
 conditional imports.
 """

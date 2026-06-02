@@ -143,7 +143,7 @@ async def test_concurrent_events_on_same_order_serialize(service: OrderService) 
     """Two events on the same order must apply sequentially, not overwrite.
 
     Without per-order locking, both coroutines would read the same initial
-    state, compute the same next state, and one would clobber the other —
+    state, compute the same next state, and one would clobber the other -
     only one event would appear in the log.
     """
     order = await service.create_order(product_ids=["sku-1"], amount=10.0)
